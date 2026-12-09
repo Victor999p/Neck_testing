@@ -1,4 +1,4 @@
-# Cervical ROM & Posture Assessment Suite (`dresio_pose_js`)
+# Cervical ROM & Posture Assessment Suite
 
 ## Project Overview & Features
 
@@ -15,9 +15,11 @@ A standalone browser-based computer-vision application built with **JavaScript**
 
 ## Quick install & Run
 
+> **Prerequisites**: Node.js `>= 20` and npm `>= 10`.
+
 ```bash
-git clone https://github.com/nbekajaya/dresio_pose_js
-cd dresio_pose_js
+git clone https://github.com/Victor999p/Neck_testing.git
+cd Neck_testing
 npm ci
 npm install
 ```
@@ -73,4 +75,4 @@ During `ACTIVE_EXECUTION`, the SOP engine automatically resets to `IDLE_ALIGNMEN
 
 ## Attributions
 - MediaPipe
-- DeepSeek
+- Antigravity

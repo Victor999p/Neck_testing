@@ -64,9 +64,11 @@ This document compares **Before vs. After** across resource lifecycle management
 | **1.3 Protraction** | Nodding Substitution | `\|neckAngle - neckAngle_neutral\| > 15°` | *"Slide your chin straight forward, do not nod"* |
 | **1.3 Protraction** | Forward Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your torso upright — do not lean forward"* |
 | **1.3 Protraction** | Scale / Distance Drift | `L_trunk` shift `> 12%` from neutral | *"Maintain a constant distance from the camera"* |
+| **1.3 Protraction** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
 | **1.4 Retraction** | Downward Nodding | `\|neckAngle - neckAngle_neutral\| > 15°` | *"Pull your head straight back into a gentle double chin, do not nod down"* |
 | **1.4 Retraction** | Backward Trunk Lean | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your torso upright — do not lean backward"* |
 | **1.4 Retraction** | Shoulder Shrug | Vertical shoulder shift or `L_trunk` shift `> 8%` | *"Relax your shoulders downward"* |
+| **1.4 Retraction** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
 | **2.1 Side Flexion** | Shoulder Hiking | Either shoulder Y hikes upward `> 8%` of torso length | *"Keep both shoulders down and relaxed"* |
 | **2.1 Side Flexion** | Lateral Trunk Lean | Hip-to-shoulder lateral tilt `> 8°` from vertical | *"Keep your torso upright"* |
 | **2.1 Side Flexion** | Head Yaw Substitution | Axial yaw delta `> 10°` | *"Tilt ear toward shoulder without turning your face"* |
