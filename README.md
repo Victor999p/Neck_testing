@@ -71,6 +71,3 @@ During `ACTIVE_EXECUTION`, the SOP engine automatically resets to `IDLE_ALIGNMEN
 
 ---
 
-## Attributions
-- MediaPipe
-- DeepSeek
