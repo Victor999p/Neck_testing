@@ -1,22 +1,13 @@
 import React from 'react';
 import { AlertOctagon, RefreshCw, ShieldCheck } from 'lucide-react';
-import { GuardrailViolation, SOPStage } from '../types/assessment';
 
-interface GuardrailBannerProps {
-  stage: SOPStage;
-  guardrails: GuardrailViolation[];
-  statusBanner: string | null;
-  autoRecalibrationNotice: string | null;
-  onDismissNotice: () => void;
-}
-
-export const GuardrailBanner: React.FC<GuardrailBannerProps> = ({
+export function GuardrailBanner({
   stage,
   guardrails,
   statusBanner,
   autoRecalibrationNotice,
   onDismissNotice,
-}) => {
+}) {
   const hasViolations = guardrails.length > 0 && stage === 'ACTIVE_EXECUTION';
 
   return (
@@ -72,4 +63,4 @@ export const GuardrailBanner: React.FC<GuardrailBannerProps> = ({
       )}
     </div>
   );
-};
+}

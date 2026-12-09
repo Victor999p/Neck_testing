@@ -1,34 +1,26 @@
-import {
-  AssessmentTier,
-  ExerciseModuleConfig,
-  FrameEvaluation,
-  GuardrailViolation,
-  KinematicsSnapshot,
-  NeutralBaseline,
-} from '../../types/assessment';
-import { normalizeAngle180 } from '../../utils/kinematics';
+import { normalizeAngle180 } from '../../utils/kinematics.js';
 
-function classifyFlexion(deg: number): AssessmentTier {
+function classifyFlexion(deg) {
   if (deg >= 60) return 'GREEN';
   if (deg >= 45) return 'YELLOW';
   return 'RED';
 }
 
-export const flexionModule: ExerciseModuleConfig = {
+export const flexionModule = {
   id: 'flexion',
   code: '1.1',
   name: 'Cervical Flexion',
   shortName: 'Flexion',
-  subtitle: 'Chin-to-Chest (Sagittal Plane)',
+  subtitle: 'Chin-to-Chest (90° Side View)',
   viewMode: 'SIDE_VIEW',
   bilateral: false,
   unit: 'deg',
   instruction:
-    'Keeping your spine upright and shoulders relaxed, slowly tuck your chin toward your chest and hold your comfortable maximum endpoint for 1.2 seconds.',
+    'Keeping your torso upright and shoulders relaxed, slowly bring your chin toward your chest and hold steady at your maximum endpoint for 1.2 seconds.',
   setupCues: [
-    'Sit or stand 1.0m–1.5m from the camera in a 90° side profile (head to hips visible)',
-    'Keep shoulders stacked and arms resting naturally at sides',
-    'Look straight ahead during the 3-second neutral calibration',
+    'Position 1.0m–1.5m from the camera in a 90° side profile (Head-to-Hip in frame)',
+    'Keep shoulders stacked and near-side ear and hip unobstructed (visibility > 0.60)',
+    'Hold neutral upright posture looking straight ahead during the 3-second calibration',
   ],
   cutoffs: {
     greenMin: 60,
@@ -44,14 +36,14 @@ export const flexionModule: ExerciseModuleConfig = {
     minExcursionToLock: 10,
   },
   classifyTier: classifyFlexion,
-  evaluate(snapshot: KinematicsSnapshot, baseline: NeutralBaseline): FrameEvaluation {
+  evaluate(snapshot, baseline) {
     const deltaRelative = normalizeAngle180(
       snapshot.relativeAngleDeg - baseline.relativeAngleNeutral
     );
     const flexionROM = baseline.facingSign * deltaRelative;
     const displayValue = Math.max(0, flexionROM);
 
-    const guardrails: GuardrailViolation[] = [];
+    const guardrails = [];
 
     // 1. Trunk Sway Guard: |trunkAngle - trunkAngle_neutral| > 10°
     const trunkDelta = Math.abs(
@@ -131,51 +123,5 @@ export const flexionModule: ExerciseModuleConfig = {
         trunkShiftPct: Number((trunkShiftRatio * 100).toFixed(1)),
       },
     };
-  },
-  redPrescription: {
-    title: 'Posterior Cervical Mobility & Craniocervical Flexion Protocol',
-    clinicalRationale:
-      'Cervical flexion below 45° commonly reflects suboccipital and upper cervical extensor stiffness, posterior myofascial restriction, or guarded segmental motion.',
-    targetStructures: [
-      'Suboccipital muscle group',
-      'Splenius capitis & semispinalis cervicis',
-      'Deep cervical flexors (longus colli & capitis)',
-    ],
-    citations: [
-      'Apti et al. (2023) — Cervical ROM & deep cervical flexor stretching outcomes',
-      'Quek et al. (2014) — Upper cervical flexion & thoracic posture mechanics',
-    ],
-    exercises: [
-      {
-        name: 'Supine Craniocervical Flexion (Gentle Nod)',
-        dosage: '2 sets × 10 reps · 5s hold',
-        focus: 'Deep cervical flexor activation & upper cervical lengthening',
-        cues: [
-          'Lie on your back with knees bent and head resting on a thin folded towel.',
-          'Gently glide your chin down in a small "yes" nod without lifting the back of your head.',
-          'Keep superficial front-neck muscles soft while holding 5 seconds.',
-        ],
-      },
-      {
-        name: 'Seated Assisted Chin-to-Chest Stretch',
-        dosage: '3 reps × 20–30s gentle hold',
-        focus: 'Posterior cervical extensor & upper thoracic fascia release',
-        cues: [
-          'Sit tall with your upper back against a chair and shoulders dropped.',
-          'Slowly lower your chin toward your sternum, then rest light fingertip weight on the crown of your head.',
-          'Breathe smoothly into the mild stretch along the back of the neck.',
-        ],
-        caution: 'Stop immediately if you feel tingling, radiating arm pain, or sharp dizziness.',
-      },
-      {
-        name: 'Suboccipital Release over Towel Roll',
-        dosage: '1–2 minutes daily',
-        focus: 'Decompressing C0–C2 suboccipital tension',
-        cues: [
-          'Rest the base of your skull on a tightly rolled hand towel while lying supine.',
-          'Perform slow micro-nods (5–10°) to let the suboccipitals soften.',
-        ],
-      },
-    ],
   },
 };

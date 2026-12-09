@@ -4,39 +4,15 @@ import {
   CheckCircle2,
   CircleDashed,
   Loader2,
+  PauseCircle,
   Play,
   RotateCcw,
   SlidersHorizontal,
   VideoOff,
 } from 'lucide-react';
-import {
-  BilateralSide,
-  ExerciseModuleConfig,
-  HighlightSegment,
-  PoseLandmarkIndex as LM,
-  SOPStage,
-} from '../types/assessment';
-import { AssessmentEngineState } from '../hooks/useAssessmentEngine';
-import { CameraStatus, ModelStatus } from '../hooks/usePoseLandmarker';
-import { SimulationControls } from '../utils/poseSimulator';
+import { PoseLandmarkIndex as LM } from '../constants/assessment.js';
 
-interface LiveCameraOverlayProps {
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  moduleConfig: ExerciseModuleConfig;
-  engineState: AssessmentEngineState;
-  modelStatus: ModelStatus;
-  cameraStatus: CameraStatus;
-  errorMessage: string | null;
-  simulation: SimulationControls;
-  onUpdateSimulation: (patch: Partial<SimulationControls>) => void;
-  onStartCalibration: () => void;
-  onReset: () => void;
-  onRetryCamera: () => void;
-  onSelectBilateralSide: (side: BilateralSide) => void;
-}
-
-// Upper-body Head-to-Hip skeleton (ankles/legs not required for 1.0m–1.5m seated/standing capture)
-const SKELETON_CONNECTIONS: Array<[number, number]> = [
+const SKELETON_CONNECTIONS = [
   [LM.LEFT_EAR, LM.LEFT_EYE],
   [LM.RIGHT_EAR, LM.RIGHT_EYE],
   [LM.LEFT_EYE, LM.NOSE],
@@ -51,30 +27,40 @@ const SKELETON_CONNECTIONS: Array<[number, number]> = [
   [LM.RIGHT_ELBOW, LM.RIGHT_WRIST],
 ];
 
-const SOP_STEPS: Array<{ stage: SOPStage; label: string }> = [
+const SOP_STEPS = [
   { stage: 'IDLE_ALIGNMENT', label: '1. Align' },
   { stage: 'CALIBRATING_NEUTRAL', label: '2. Neutral (3s)' },
   { stage: 'ACTIVE_EXECUTION', label: '3. Execute' },
   { stage: 'ENDPOINT_LOCKED', label: '4. Locked' },
 ];
 
-export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
+function formatCountdown(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, '0')}`;
+}
+
+export function LiveCameraOverlay({
   videoRef,
   moduleConfig,
   engineState,
   modelStatus,
   cameraStatus,
   errorMessage,
+  idlePaused = false,
+  tabHidden = false,
+  idleRemainingSec = 180,
+  onResumeCamera,
   simulation,
   onUpdateSimulation,
   onStartCalibration,
   onReset,
   onRetryCamera,
   onSelectBilateralSide,
-}) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+}) {
+  const canvasRef = useRef(null);
 
-  // Render full-body skeleton + biomechanical vectors + guardrail highlights onto Canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -92,7 +78,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
 
     ctx.clearRect(0, 0, width, height);
 
-    // Subtle dark clinical grid when in Simulation Mode
     if (simulation.enabled) {
       ctx.fillStyle = '#0a1220';
       ctx.fillRect(0, 0, width, height);
@@ -116,13 +101,12 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
     if (!snap) return;
 
     const pts = snap.landmarksPx;
-    const violatedSegments = new Set<HighlightSegment>(
+    const violatedSegments = new Set(
       (engineState.latestEvaluation?.guardrails ?? [])
         .map((g) => g.highlightSegment)
-        .filter((s): s is HighlightSegment => Boolean(s))
+        .filter(Boolean)
     );
 
-    // 1. Base skeleton connections
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const [aIdx, bIdx] of SKELETON_CONNECTIONS) {
@@ -138,7 +122,7 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
       ctx.stroke();
     }
 
-    // 2. Vertical plumb reference line through hipMid
+    // Vertical reference plumb line through hipMid
     ctx.save();
     ctx.setLineDash([8, 8]);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
@@ -149,7 +133,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
     ctx.stroke();
     ctx.restore();
 
-    // 3. Primary clinical vectors
     const trunkAlert = violatedSegments.has('trunk') || violatedSegments.has('scale');
     const neckAlert = violatedSegments.has('neck');
     const shoulderAlert = violatedSegments.has('shoulders');
@@ -172,7 +155,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
       ctx.lineTo(snap.earNear.x, snap.earNear.y);
       ctx.stroke();
 
-      // Horizontal ruler for Protraction / Retraction (Nose to Near Shoulder X)
       if (moduleConfig.id === 'protraction' || moduleConfig.id === 'retraction') {
         const nose = pts[LM.NOSE];
         const shoulderNear = pts[snap.nearShoulderIndex];
@@ -192,7 +174,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
         ctx.restore();
       }
     } else {
-      // Front view: Shoulder line + Ear/Eye line
       const ls = pts[LM.LEFT_SHOULDER];
       const rs = pts[LM.RIGHT_SHOULDER];
       ctx.strokeStyle = shoulderAlert ? '#ef4444' : '#38bdf8';
@@ -211,7 +192,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
       ctx.lineTo(hR.x, hR.y);
       ctx.stroke();
 
-      // Axial Rotation nose-to-ear vectors
       if (moduleConfig.id === 'axialRotation') {
         const nose = pts[LM.NOSE];
         ctx.strokeStyle = '#fbbf24';
@@ -225,7 +205,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
       }
     }
 
-    // 4. Key upper-body Head-to-Hip landmarks
     const keyJoints = [
       LM.NOSE,
       LM.LEFT_EYE,
@@ -249,7 +228,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
       ctx.stroke();
     }
 
-    // Midpoint markers (ShoulderMid, HipMid)
     for (const mid of [snap.shoulderMid, snap.hipMid]) {
       ctx.fillStyle = '#38bdf8';
       ctx.strokeStyle = '#0f172a';
@@ -274,7 +252,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
 
   const framing = engineState.latestSnapshot?.framing;
 
-  // Slider bounds for simulation controls
   const simMax =
     moduleConfig.unit === 'cm'
       ? 10
@@ -285,7 +262,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
 
   return (
     <div className="camera-shell">
-      {/* Top SOP Stepper & Actions */}
       <div className="sop-bar">
         <div className="sop-steps">
           {SOP_STEPS.map((s, i) => {
@@ -334,7 +310,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
         </div>
       </div>
 
-      {/* Main 16:9 Live Camera + Canvas Stage */}
       <div className="viewport-stage">
         <video
           ref={videoRef}
@@ -344,8 +319,35 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
         />
         <canvas ref={canvasRef} className="viewport-canvas" />
 
-        {/* Loading / Camera Error Overlay (when live webcam mode is active) */}
-        {!simulation.enabled &&
+        {idlePaused ? (
+          <div
+            className="viewport-status-overlay viewport-status-overlay--idle"
+            role="alert"
+            onClick={onResumeCamera}
+            data-testid="idle-camera-overlay"
+          >
+            <PauseCircle size={38} className="text-sky" />
+            <h4>Camera Paused Due to Inactivity</h4>
+            <p>
+              Camera paused due to inactivity — Click anywhere or press &apos;Resume Camera&apos;
+              to restart. Previous session results have been preserved.
+            </p>
+            <div className="overlay-btn-row">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onResumeCamera?.();
+                }}
+              >
+                <Camera size={15} />
+                <span>Resume Camera</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          !simulation.enabled &&
           (modelStatus === 'loading' ||
             cameraStatus === 'starting' ||
             cameraStatus === 'denied' ||
@@ -377,23 +379,29 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
                       onClick={() => onUpdateSimulation({ enabled: true, excursion: 0 })}
                     >
                       <SlidersHorizontal size={15} />
-                      <span>Use Biomechanical Simulator</span>
+                      <span>Use Pose Simulator</span>
                     </button>
                   </div>
                 </>
               )}
             </div>
-          )}
+          )
+        )}
 
-        {/* Top-left View Mode & Framing Pills */}
         <div className="hud-top-left">
           <span className="view-pill">
-            {moduleConfig.viewMode === 'SIDE_VIEW' ? 'SIDE VIEW · 90° PROFILE' : 'FRONT VIEW · FACING'}
+            {moduleConfig.viewMode === 'SIDE_VIEW' ? 'SIDE VIEW · 90° PROFILE' : 'FRONT VIEW · 0° FACING'}
           </span>
           {simulation.enabled && <span className="sim-pill">SIMULATOR ACTIVE</span>}
+          {!idlePaused && (
+            <span className="idle-pill" title="Time remaining before automatic webcam shutoff">
+              {tabHidden
+                ? 'TAB HIDDEN · PAUSED'
+                : `IDLE AUTO-STOP · ${formatCountdown(idleRemainingSec)}`}
+            </span>
+          )}
         </div>
 
-        {/* Top-right Live ROM & Dwell HUD */}
         <div className="hud-top-right">
           <div
             className={`live-metric-box ${
@@ -432,7 +440,7 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
 
           {moduleConfig.bilateral && engineState.stage !== 'IDLE_ALIGNMENT' && (
             <div className="bilateral-hud-pills">
-              {(['LEFT', 'RIGHT'] as const).map((side) => {
+              {['LEFT', 'RIGHT'].map((side) => {
                 const locked = engineState.bilateralProgress[side];
                 const isTarget = engineState.activeSide === side;
                 return (
@@ -453,7 +461,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
           )}
         </div>
 
-        {/* Center Countdown Overlay during CALIBRATING_NEUTRAL */}
         {engineState.stage === 'CALIBRATING_NEUTRAL' && (
           <div className="calibration-hud">
             <div className="calibration-ring">
@@ -471,7 +478,6 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
           </div>
         )}
 
-        {/* Bottom Head-to-Hip Framing Checklist during IDLE_ALIGNMENT */}
         {engineState.stage === 'IDLE_ALIGNMENT' && framing && (
           <div className="framing-hud">
             <div className={`framing-chip ${framing.headToHipVisible ? 'chip-ok' : 'chip-warn'}`}>
@@ -498,11 +504,10 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
         )}
       </div>
 
-      {/* Interactive Biomechanical Simulator Controls (only shown when Demo Simulator is toggled ON) */}
       {simulation.enabled && (
         <div className="sim-drawer">
           <div className="sim-drawer__head">
-            <span>Biomechanical Pose Simulator (Tests real kinematics &amp; guardrails)</span>
+            <span>Pose Simulator (Tests Head-to-Hip kinematics &amp; guardrails)</span>
             <button
               type="button"
               className="btn btn--xs btn--ghost"
@@ -580,7 +585,7 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
                   : moduleConfig.id === 'sideFlexion'
                   ? 'Head Yaw Cheat:'
                   : moduleConfig.id === 'axialRotation'
-                  ? 'Head Tilt Cheat:'
+                  ? 'Side-Bend Cheat:'
                   : 'Neck Elongation Cheat:'}{' '}
                 <strong>
                   {simulation.secondaryCheatDeg}
@@ -650,4 +655,4 @@ export const LiveCameraOverlay: React.FC<LiveCameraOverlayProps> = ({
       )}
     </div>
   );
-};
+}

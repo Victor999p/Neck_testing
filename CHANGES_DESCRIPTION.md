@@ -1,91 +1,82 @@
-# Changes Description (v1.0.0 → v2.0.0 Upgrade)
+# Changes Description — Engineering Breakdown (Before vs. After)
 
-This document explains the architectural, biomechanical, and clinical rationale behind upgrading the **Cervical ROM & Posture Assessment Suite** from full-body framing (`v1.0.0`) to **Head-to-Hip (`1.0m – 1.5m`) seated/standing framing (`v2.0.0`)**, including exact formula updates, visibility gates, guardrail thresholds, and affected source files.
+This document compares **Before vs. After** across resource lifecycle management, coordinate normalization, Head-to-Hip framing, kinematic formulas, and per-exercise anti-cheating guardrails in **`dresio_pose_js`**.
 
 ---
 
-## 1. Transition from Full-Body Framing to Head-to-Hip Framing (`1.0m – 1.5m`)
+## 1. Idle Camera Auto-Stop & Inference Pause Mechanics (`useIdleCameraGuard.js`, `usePoseLandmarker.js`)
 
-### Why This Changed
-Requiring full-body (head-to-ankle) visibility forced users to stand `2.5m – 3.5m` away from a webcam, which:
-1. Reduced cranial landmark resolution (ears, eyes, nose occupied fewer pixels, degrading cervical angle and horizontal `cm` precision).
-2. Prevented seated clinical or desk-side assessments where knees and ankles are occluded by a desk or chair.
-
-### What Changed
-| Dimension | v1.0.0 (Previous) | v2.0.0 (Upgraded) |
+| Mechanism | Before | After |
 | :--- | :--- | :--- |
-| **Target Distance** | Full-body (~2.5m–3.5m standing only) | **Head-to-Hip (`1.0m – 1.5m`, seated or standing)** |
-| **Framing Requirement** | Head (`0`) + Ankles (`27`/`28`) visible | Cranial landmarks (`0`, `7`/`8`) + Hips (`23`/`24`) visible (`headToHipHeightPx > 0.25 * videoHeight`) |
-| **Tier-1 Primary Gate** | Near-side ear `visibility > 0.60` | **Near-side ear (`7`/`8`) AND near-side hip (`23`/`24`) `visibility > 0.60`** |
-| **Tier-2 Midpoint Gate** | Bilateral shoulders/hips `> 0.50` w/ near-side fallback | Preserved: `ShoulderMid = (P[11]+P[12])/2`, `HipMid = (P[23]+P[24])/2` when bilateral `> 0.50`, automatic near-side fallback when far-side `< 0.50` |
-| **Scale Calibration (`pxToCm`)** | `subjectHeightCm / fullBodyPixelHeightAtNeutral` | **`upperBodyCm = subjectHeightCm * 0.48`**; **`pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral`** |
-
-### Mathematical Details (`src/utils/kinematics.ts`)
-- **Aspect-Ratio Denormalization**: Every MediaPipe normalized coordinate `[0.0, 1.0]` is converted to pixel space before geometry calculations:
-  - `x_px = x * videoWidth`
-  - `y_px = y * videoHeight`
-- **Head-to-Hip Pixel Span**:
-  - `cranialY` = mean Y of visible near-side ear and eyes (`visibility > 0.45`), falling back to nose Y.
-  - `headToHipPixelHeightAtNeutral = max(1, hipMid.y - cranialY)` averaged over the final 10–15 frames of the 3-second neutral calibration window.
-- **Scale Factor**:
-  - `upperBodyCm = subjectHeightCm * 0.48` (default `170 cm` → `81.6 cm`)
-  - `pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral`
-- **Facing Sign Normalization**:
-  - `facingSign = +1` when `x_nose[0] >= x_ear_near` (facing right), `-1` when `x_nose[0] < x_ear_near` (facing left).
+| **Inactivity Detection** | Webcam stream and `requestAnimationFrame` inference ran indefinitely even if the user walked away | `useIdleCameraGuard` tracks webpage interactions (`click`, `pointerdown`, `keydown`, `touchstart`, and exercise module selection) with a configurable timeout (default **3 minutes / `180,000 ms`**, adjustable via UI selector) |
+| **Hardware Shutoff (`MediaStreamTrack.stop()`)** | Camera LED stayed on continuously until the browser tab closed | On idle timeout, `stopCamera('idle_paused')` calls `stream.getTracks().forEach(track => track.stop())` and sets `video.srcObject = null`, immediately turning off the webcam hardware indicator light |
+| **Inference Pause & CPU/GPU Relief** | Continuous 30 fps WASM/GPU pose inference | Cancels `requestAnimationFrame` (`cancelAnimationFrame`) on both idle timeout and tab switch (`document.hidden === true`), resuming cleanly on tab focus (unless already stopped by the idle timer) |
+| **Recovery UX & Session Persistence** | N/A | Displays overlay banner (*"Camera paused due to inactivity — Click anywhere or press 'Resume Camera' to restart"*) with a one-click **Resume Camera** button that re-initializes the stream while preserving all completed session `results` |
 
 ---
 
-## 2. Axial Rotation Formula, Far-Ear Occlusion Clamp & Updated Cut-Offs
+## 2. Pixel Denormalization & Orientation Sign Normalization (`src/utils/kinematics.js`)
 
-### Why This Changed
-At deep cervical axial rotation (`> 65°`), the ear rotating away from the camera becomes partially or fully occluded behind the skull (`visibility < 0.40`). Raw landmark jitter on an occluded ear causes unstable distance spikes, and clinical norms for full axial rotation place normal healthy range at `≥ 75°` with actionable deficit `< 56°`.
-
-### Before vs. After (`src/utils/kinematics.ts` & `src/modules/exercises/axialRotation.ts`)
-- **Far-Ear Occlusion Clamp**:
-  - Compute 2D pixel distances `d_L = dist(nose[0], ear[7])` and `d_R = dist(nose[0], ear[8])`.
-  - When one ear drops below `visibility < 0.40` while the opposite ear remains visible (`>= 0.40`), smoothly attenuate the occluded ear distance by `w = clamp(visibility / 0.40, 0, 1)` (`d_occluded *= w`), flagging `farEarOcclusionClamped = true` in debug telemetry.
-- **Baseline-Normalized Axial Rotation Degrees**:
-  - `score = (d_R - d_L) / (d_R + d_L)`
-  - `degLeft = clamp(90 * (score_end - score_neutral) / (1 - score_neutral), 0, 90)`
-  - `degRight = clamp(90 * (score_neutral - score_end) / (1 + score_neutral), 0, 90)`
-- **Clinical Cut-Offs (Per Side)**:
-  - **Green**: `≥ 75°` (upgraded from `≥ 70°`)
-  - **Yellow**: `56° to < 75°` (upgraded from `50° to < 70°`)
-  - **Red**: `< 56°` (upgraded from `< 50°`)
-- **Guardrails**:
-  - Torso/Shoulder Twist: shoulder pixel width drop `≤ 15%` (`shoulderWidthPx / shoulderWidthNeutralPx >= 0.85`).
-  - Side-Bending Substitution: `|correctedHeadAngle - correctedHeadAngleNeutral| <= 10°`.
-  - Shoulder Shrug: vertical hike `≤ 8%` of neutral trunk length.
-  - Dwell Hold: `1.2s` (`1.0–1.5s`) with variance `< 3°` and velocity `≤ 120°/s`.
+| Capability | Before | After |
+| :--- | :--- | :--- |
+| **Aspect-Ratio Denormalization** | Normalized `[0.0, 1.0]` coordinates distort angles and distances in 16:9 (`1280×720`) frames | All 33 MediaPipe Pose landmarks are scaled by `videoWidth` and `videoHeight` (`x_px = x * videoWidth`, `y_px = y * videoHeight`) in `denormalizeLandmarks()` before every angular or Euclidean computation |
+| **Facing Sign (`facingSign`)** | Orientation-dependent sagittal angle signs flipped between left-facing and right-facing profiles | `facingSign = +1` when `x_nose[0] >= x_ear_near` (facing right) and `-1` when `x_nose[0] < x_ear_near` (facing left), guaranteeing consistent positive excursion values regardless of profile orientation |
+| **Temporal Smoothing** | Raw per-frame jitter | 12-frame `LandmarkRollingSmoother` plus 10–15 frame circular/scalar averaging in `buildNeutralBaseline()` |
 
 ---
 
-## 3. Complete Per-Module Cut-Offs, Guardrails & Evidence Citations
+## 3. Head-to-Hip Framing & Bilateral Midpoint Fallback (`src/utils/kinematics.js`)
 
-| Module | View | Primary Formula | Green / Yellow / Red | Dedicated Guardrails | Clinical Citations (Red-Only Card) |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **1.1 Flexion** | Side (90°) | `facingSign * (rel_end - rel_neut)` | `≥ 60°` / `45–<60°` / `< 45°` | Trunk sway `≤ 10°`, `L_neck` ratio `0.80–1.15`, shoulder X-spread `≤ 0.35 * L_trunk`, shrug `≤ 8%`, dwell `1.2s` (`< 3°`, `≤ 120°/s`) | Apti et al. (2023); Quek et al. (2014) |
-| **1.2 Extension** | Side (90°) | `facingSign * (rel_neut - rel_end)` | `≥ 60°` / `45–<60°` / `< 45°` | Backward trunk lean `≤ 10°`, shrug `≤ 8%`, shoulder X-spread `≤ 0.35 * L_trunk`, dwell `1.2s` (`< 3°`, `≤ 120°/s`) | Satpute et al. (2024); Quek et al. (2014) |
-| **1.3 Protraction** | Side (90°) | `X_protraction - X_neutral` (`cm`) | `> 7.0` / `6.0–7.0` / `< 6.0 cm` | Nodding pitch `≤ 15°`, trunk sway `≤ 10°`, scale lock `≤ 12%`, lateral alignment `≤ 0.35 * L_trunk`, dwell `1.2s` (`< 0.5 cm`) | Quek et al. (2014); Apti et al. (2023) |
-| **1.4 Retraction** | Side (90°) | `X_neutral - X_retraction` (`cm`) | `≥ 4.5` / `3.0–<4.5` / `< 3.0 cm` | Downward nodding `≤ 15°`, backward trunk lean `≤ 10°`, shoulder shrug `≤ 8%`, lateral alignment `≤ 0.35 * L_trunk`, dwell `1.2s` (`< 0.5 cm`) | Quek et al. (2014); Severinsson et al. (2012) |
-| **2.1 Side Flexion** | Front (0°) | `\|corrected_end - corrected_neut\|` (L & R) | `≥ 45°` / `30–<45°` / `< 30°` | Shoulder hike `≤ 8%`, lateral trunk lean `≤ 8°`, head yaw `≤ 10°`, eye fallback if ear vis `< 0.60`, dwell `1.2s` (`< 3°`, `≤ 120°/s`) | Apti et al. (2023); Severinsson et al. (2012) |
-| **2.2 Axial Rotation** | Front (0°) | `degLeft` / `degRight` from normalized `score` (L & R) | `≥ 75°` / `56–<75°` / `< 56°` | Torso twist width drop `≤ 15%`, side-bend `≤ 10°`, shrug `≤ 8%`, far-ear occlusion clamp `< 0.40`, dwell `1.2s` (`< 3°`, `≤ 120°/s`) | Satpute et al. (2024); Quek et al. (2014); Severinsson et al. (2012) |
-
----
-
-## 4. Conditional Red-Tier Prescription Behavior
-- `src/components/RedPrescriptionCard.tsx` strictly gates prescription rendering on `result.overallTier === 'RED'` (for bilateral modules, `overallTier` takes the worst tier across Left and Right so a Red deficit on either side surfaces the targeted protocol).
-- `GREEN` and `YELLOW` locked outcomes display the clinical score and cut-off summary without displaying Red-tier corrective exercise protocols.
-- Module `2.2` Axial Rotation prescriptions strictly reference C1–C2 and horizontal cervical rotation exercises (`C1–C2 Towel-Assisted Cervical Rotation Self-SNAG`, `Active Seated Cervical Rotation with Horizon Gaze Tracking`, `Isometric Cervical Rotation Stabilization Holds`) with zero side-flexion references.
+| Dimension | Before (Full-Body Framing) | After (Head-to-Hip Framing · `1.0m – 1.5m`) |
+| :--- | :--- | :--- |
+| **Framing Requirement** | Required head (`0`) through ankles (`27`/`28`) visible (~2.5m–3.5m standing only) | Requires **Head-to-Hip** visibility (top of head/ears down to hips `23`/`24`, `headToHipHeightPx > 0.25 * videoHeight`), supporting seated or standing assessments at `1.0m – 1.5m` |
+| **Tier-1 Primary Gate** | Near-side ear `visibility > 0.60` only | **Near-side ear (`7`/`8`) AND near-side hip (`23`/`24`) both require `visibility > 0.60`** in side view |
+| **Tier-2 Bilateral Midpoints & Fallback** | Bilateral midpoint averaging | `ShoulderMid = (P[11] + P[12]) / 2` and `HipMid = (P[23] + P[24]) / 2` when bilateral `visibility > 0.50`; automatic fallback to single near-side shoulder (`11`/`12`) or hip (`23`/`24`) when far-side visibility drops below `0.50` |
+| **Front-View Cranial Fallback** | Ears (`7`, `8`) | Automatic fallback to eyes (`2`, `5`) if either ear visibility drops below `0.60` |
+| **Pixel-to-CM Scale (`pxToCm`)** | `subjectHeightCm / fullBodyPixelHeightAtNeutral` | **`upperBodyCm = subjectHeightCm * 0.48`** (default `170 cm` → `81.6 cm`); **`pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral`** (vertical pixel span from ear/eye level to `HipMid` at neutral) |
 
 ---
 
-## 5. Summary of Modified Files
-- `src/types/assessment.ts` — Updated `FramingStatus`, `KinematicsSnapshot`, `NeutralBaseline`, `ExercisePrescription` (`citations`), and `TelemetryDebugState` for Head-to-Hip framing and axial occlusion telemetry.
-- `src/utils/kinematics.ts` — Implemented `computeHeadToHipPixelHeight()`, `UPPER_BODY_HEIGHT_RATIO = 0.48`, Head-to-Hip `evaluateFraming()` with near-ear & near-hip `> 0.60` gate, and axial far-ear occlusion clamping (`< 0.40`).
-- `src/utils/poseSimulator.ts` — Updated synthetic landmark geometry to `1.0m – 1.5m` Head-to-Hip seated/standing proportions (ankles off-frame) and realistic deep-rotation far-ear visibility drop.
-- `src/modules/exercises/axialRotation.ts` — Implemented normalized `score` → `degLeft`/`degRight` formula, `75° / 56°` cut-offs, updated guardrails, and rotation-specific Red-tier prescriptions with citations.
-- `src/modules/exercises/{flexion,extension,protraction,retraction,sideFlexion}.ts` — Updated Head-to-Hip setup cues and added peer-reviewed citations to each Red-tier prescription.
-- `src/hooks/useAssessmentEngine.ts` — Switched auto-recalibration framing check to `headToHipVisible` and exposed Head-to-Hip & occlusion fields in live telemetry.
-- `src/components/{ExerciseSelectorDashboard,LiveCameraOverlay,RedPrescriptionCard,DebugTelemetryPanel}.tsx` & `src/styles.css` — Updated HUD checklist chips, upper-body skeleton connections, `upperBodyCm` calibration labels, telemetry readouts, and clinical citation block styling.
-- `src/modules/exercises/__tests__/kinematicsAndModules.test.ts` — Expanded automated Vitest tests to verify Head-to-Hip framing without ankles, `upperBodyCm = 0.48 * height` scaling, far-ear occlusion clamping, updated Axial Rotation `75° / 56°` cut-offs, and Red-tier prescription citations.
+## 4. Kinematic Formulas & Red / Yellow / Green Thresholds (`src/modules/exercises/`)
+
+| Code | Module File | View | Kinematic Equation | Green | Yellow | Red |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **1.1** | `flexion.js` | Side (`90°`) | `relativeAngle = normalizeAngle180(neckAngle - trunkAngle)`; `flexionROM = facingSign * (relativeAngle_endpoint - relativeAngle_neutral)` | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.2** | `extension.js` | Side (`90°`) | `extensionROM = facingSign * (relativeAngle_neutral - relativeAngle_endpoint)` | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.3** | `protraction.js` | Side (`90°`) | `X_cm = facingSign * (x_nose[0] - x_shoulder_near) * videoWidth * pxToCm`; `protractionCm = X_protraction - X_neutral` | `> 7.0 cm` | `6.0 – 7.0 cm` | `< 6.0 cm` |
+| **1.4** | `retraction.js` | Side (`90°`) | `retractionCm = X_neutral - X_retraction` | `≥ 4.5 cm` | `3.0 – < 4.5 cm` | `< 3.0 cm` |
+| **2.1** | `sideFlexion.js` | Front (`0°`, L & R) | `correctedAngle = headAngle - shoulderAngle` (ears `7` & `8`, eye `2` & `5` fallback `< 0.60`); `sideFlexionROM = \|correctedAngle_endpoint - correctedAngle_neutral\|` | `≥ 45°` | `30° – < 45°` | `< 30°` |
+| **2.2** | `axialRotation.js` | Front (`0°`, L & R) | 2D pixel distances `d_L`, `d_R` (smooth far-ear occlusion clamp when `visibility < 0.40`); `score = (d_R - d_L) / (d_R + d_L)`; `degLeft = clamp(90 * (score_end - score_neutral) / (1 - score_neutral), 0, 90)`; `degRight = clamp(90 * (score_neutral - score_end) / (1 + score_neutral), 0, 90)` | `≥ 75°` | `56° – < 75°` | `< 56°` |
+
+---
+
+## 5. Per-Exercise Anti-Cheating Guardrails, Trigger Conditions & UI Prompts
+
+| Module | Guardrail | Trigger Condition | Real-Time UI Prompt |
+| :--- | :--- | :--- | :--- |
+| **1.1 Flexion** | Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your back straight"* |
+| **1.1 Flexion** | Head Protraction | `L_neck(t) / L_neck_neutral < 0.80` or `> 1.15` | *"Tuck your chin downward without jutting your head forward"* |
+| **1.1 Flexion** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
+| **1.1 Flexion** | Shoulder Shrug | `\|L_trunk - L_trunk_neutral\| / L_trunk_neutral > 8%` | *"Relax your shoulders"* |
+| **1.2 Extension** | Backward Trunk Lean | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your upper back straight"* |
+| **1.2 Extension** | Shoulder Shrug | `L_trunk` shift `> 8%` from neutral | *"Relax your shoulders downward"* |
+| **1.2 Extension** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
+| **1.3 Protraction** | Nodding Substitution | `\|neckAngle - neckAngle_neutral\| > 15°` | *"Slide your chin straight forward, do not nod"* |
+| **1.3 Protraction** | Forward Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your torso upright — do not lean forward"* |
+| **1.3 Protraction** | Scale / Distance Drift | `L_trunk` shift `> 12%` from neutral | *"Maintain a constant distance from the camera"* |
+| **1.4 Retraction** | Downward Nodding | `\|neckAngle - neckAngle_neutral\| > 15°` | *"Pull your head straight back into a gentle double chin, do not nod down"* |
+| **1.4 Retraction** | Backward Trunk Lean | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your torso upright — do not lean backward"* |
+| **1.4 Retraction** | Shoulder Shrug | Vertical shoulder shift or `L_trunk` shift `> 8%` | *"Relax your shoulders downward"* |
+| **2.1 Side Flexion** | Shoulder Hiking | Either shoulder Y hikes upward `> 8%` of torso length | *"Keep both shoulders down and relaxed"* |
+| **2.1 Side Flexion** | Lateral Trunk Lean | Hip-to-shoulder lateral tilt `> 8°` from vertical | *"Keep your torso upright"* |
+| **2.1 Side Flexion** | Head Yaw Substitution | Axial yaw delta `> 10°` | *"Tilt ear toward shoulder without turning your face"* |
+| **2.2 Axial Rotation** | Torso / Shoulder Twist | Shoulder pixel width drops `> 15%` (`< 85%` of neutral) | *"Keep your shoulders facing straight ahead"* |
+| **2.2 Axial Rotation** | Side-Bending Substitution | Head roll delta `> 10°` | *"Keep your chin level — turn horizontally without tilting your head"* |
+| **2.2 Axial Rotation** | Shoulder Shrug | Either shoulder Y hikes upward `> 8%` of torso length | *"Keep both shoulders down and relaxed"* |
+| **All Modules** | Dwell & Velocity Gate | Variance `≥ 3°` (or `≥ 0.5 cm`) over `1.2s` hold, or velocity `> 120°/s` | Pauses/resets endpoint dwell lock until held smoothly |
+
+---
+
+## 6. Pure JS & Scope Cleanup
+- Migrated all source files from TypeScript to pure JavaScript (`.js` / `.jsx`) with Vite (`vite.config.js`).
+- Removed all clinical stretch/exercise prescription components and academic research citations from source code, tests, and documentation; locked endpoints render `OutcomeSummaryCard.jsx` exclusively for ROM values, threshold classification, and calibration telemetry.

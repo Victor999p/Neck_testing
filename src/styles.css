@@ -460,6 +460,14 @@ code,
   font-weight: 800;
 }
 
+.workspace-header__right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.inline-timeout-control,
 .inline-height-control {
   display: inline-flex;
   align-items: center;
@@ -470,6 +478,22 @@ code,
   padding: 5px 10px;
   font-size: 0.82rem;
   color: var(--text-muted);
+}
+
+.inline-timeout-control select {
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 600;
+  font-size: 0.8rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.inline-timeout-control select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .inline-height-control input {
@@ -679,8 +703,13 @@ code,
   gap: 6px;
 }
 
+.viewport-status-overlay--idle {
+  cursor: pointer;
+}
+
 .view-pill,
-.sim-pill {
+.sim-pill,
+.idle-pill {
   display: inline-flex;
   align-items: center;
   padding: 5px 10px;
@@ -696,6 +725,13 @@ code,
 .sim-pill {
   border-color: rgba(56, 189, 248, 0.5);
   color: var(--sky);
+}
+
+.idle-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  border-color: rgba(148, 163, 184, 0.2);
 }
 
 .hud-top-right {
@@ -1341,11 +1377,29 @@ code,
   font-size: 1.45rem;
 }
 
-.non-red-note {
-  margin: 14px 0 0;
-  font-size: 0.84rem;
+.cutoff-summary-block {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cutoff-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
   color: var(--text-muted);
-  line-height: 1.55;
+}
+
+.cutoff-summary-row strong {
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
 }
 
 .outcome-actions {
@@ -1353,175 +1407,6 @@ code,
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.prescription-card {
-  border: 1.5px solid rgba(239, 68, 68, 0.55);
-  background: linear-gradient(180deg, rgba(239, 68, 68, 0.08) 0%, var(--surface) 28%);
-}
-
-.prescription-card__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  color: #fca5a5;
-  margin-bottom: 8px;
-}
-
-.prescription-card__header h3 {
-  margin: 0 0 8px;
-  font-size: 1.05rem;
-}
-
-.prescription-rationale {
-  margin: 0 0 12px;
-  font-size: 0.83rem;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-.target-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-
-.target-tags__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.target-tag {
-  font-size: 0.72rem;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: rgba(239, 68, 68, 0.14);
-  color: #fecaca;
-}
-
-.prescription-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.prescription-item {
-  padding: 13px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-}
-
-.prescription-item__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.prescription-item__title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.prescription-index {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(239, 68, 68, 0.22);
-  color: #fca5a5;
-  font-size: 0.74rem;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.prescription-item__title h4 {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.dosage-pill {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.72rem;
-  font-weight: 700;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(56, 189, 248, 0.14);
-  color: var(--sky);
-}
-
-.prescription-item__focus {
-  margin: 0 0 8px;
-  font-size: 0.79rem;
-  color: var(--sky);
-  font-weight: 500;
-}
-
-.prescription-cues {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  line-height: 1.45;
-}
-
-.prescription-caution {
-  margin-top: 9px;
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: rgba(245, 158, 11, 0.12);
-  color: #fde68a;
-  font-size: 0.76rem;
-  line-height: 1.4;
-}
-
-.prescription-citations {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(239, 68, 68, 0.25);
-}
-
-.prescription-citations__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.74rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-
-.prescription-citations ul {
-  margin: 0;
-  padding-left: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.75rem;
-  color: var(--text-dim);
-  line-height: 1.45;
 }
 
 /* Responsive */

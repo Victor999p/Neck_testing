@@ -1,125 +1,76 @@
-# Cervical ROM & Posture Assessment Suite
+# Cervical ROM & Posture Assessment Suite (`dresio_pose_js`)
 
-A standalone, browser-based clinical assessment application built with **React**, **TypeScript**, **Vite**, and **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`) running locally via WASM/GPU at `1280×720` / `30 fps`.
+## Project Overview & Features
 
-Designed around **six independent, single-exercise modules** with **Head-to-Hip (`1.0m – 1.5m`) seated or standing framing**, a **4-step Standardized Assessment Protocol (SOP)**, dedicated real-time **anti-cheating guardrails**, clinical **Green / Yellow / Red** cut-off classification, and **evidence-based corrective exercise prescriptions displayed exclusively when a module scores Red**.
+A standalone browser-based computer-vision application built with **JavaScript**, **React**, **Vite**, and **MediaPipe Pose Landmarker** (`@mediapipe/tasks-vision`) for real-time cervical range-of-motion (ROM) measurement, kinematic tracking, anti-cheating guardrail validation, resource lifecycle management, and Red / Yellow / Green threshold scoring.
 
----
-
-## Key Features
-
-- **Independent Single-Exercise Architecture**: Launch any of the 6 cervical assessment modules directly in any order—no forced continuous sequence.
-- **Head-to-Hip Framing (`1.0m – 1.5m`, Seated or Standing)**: Captures cranial landmarks through hips (`23`, `24`) without requiring ankle or lower-limb visibility, maximizing facial/neck pixel precision for clinic or desk assessments.
-- **Two-Tier Visibility Gate & Automatic Fallback**:
-  - Primary side-view landmarks (near-side ear `7`/`8` and near-side hip `23`/`24`) require `visibility > 0.60`.
-  - Bilateral midpoints (`ShoulderMid`, `HipMid`) average left/right pairs when both satisfy `visibility > 0.50`, automatically falling back to the near-side landmark when the far side drops below `0.50`.
-  - Front-view Side Flexion automatically falls back from ears (`7`, `8`) to eyes (`2`, `5`) when ear visibility drops below `0.60`.
-- **Head-to-Hip Scale Calibration (`pxToCm`)**: Uses user height (default `170 cm`) with `upperBodyCm = subjectHeightCm * 0.48` divided by `headToHipPixelHeightAtNeutral` during the 3-second neutral calibration for accurate centimeter (`cm`) tracking in Protraction and Retraction.
-- **4-Step SOP State Machine**:
-  1. `IDLE_ALIGNMENT` — Verifies Head-to-Hip framing, two-tier visibility, and `90°` side / `0°` front orientation.
-  2. `CALIBRATING_NEUTRAL` — 3-second neutral upright hold capturing a 10–15 frame rolling baseline (`relativeAngle_neutral`, `trunkAngle_neutral`, `pxToCm`, `facingSign`, `axialScoreNeutral`, etc.).
-  3. `ACTIVE_EXECUTION` — Real-time excursion tracking, active anti-cheating guardrails, auto-recalibration triggers, and a `1.2s` steady endpoint dwell & velocity gate.
-  4. `ENDPOINT_LOCKED` — Locks endpoint value, classifies `GREEN` / `YELLOW` / `RED`, and reveals targeted exercise prescriptions **only on `RED`**.
-- **Built-In Biomechanical Demo Simulator**: Toggle **Demo Simulator** in any module to generate synthetic Head-to-Hip 33-landmark poses and test every angle/cm threshold, guardrail violation, far-ear occlusion clamp, and Red-tier prescription without a webcam.
-- **Toggleable Biomechanical Debug Telemetry**: Inspect live FPS, inference latency, `facingSign`, `upperBodyCm`, `headToHipPx`, `pxToCm`, trunk/neck/relative angles, velocity, dwell variance, visibility scores, and fallback/occlusion flags.
+- **Real-Time Browser Pose Tracking**: Runs MediaPipe Pose Landmarker locally via WASM/GPU (automatic CPU fallback) at `1280×720` / `30 fps` with a Canvas skeletal & vector overlay.
+- **6 Independent Single-Exercise JS Modules**: Run any cervical movement standalone without a mandatory sequence—4 side-view modules (`flexion.js`, `extension.js`, `protraction.js`, `retraction.js`) and 2 bilateral front-view modules (`sideFlexion.js`, `axialRotation.js`).
+- **Head-to-Hip Framing (`1.0m – 1.5m`)**: Supports seated or standing capture from ears/head down to hips (`23`, `24`) with aspect-ratio pixel denormalization, `facingSign` normalization, two-tier visibility gates (`> 0.60` / `> 0.50` with near-side fallback), and `upperBodyCm = height * 0.48` centimeter scaling (`pxToCm`).
+- **Per-Exercise Anti-Cheating Guardrails**: Real-time trunk sway, shoulder shrug/hiking, nodding substitution, lateral alignment, scale drift, torso twist, head yaw/tilt, and endpoint dwell/velocity (`1.2s`) enforcement with canvas segment highlighting.
+- **Idle Camera Auto-Stop & Tab Visibility Guard**: Automatically stops all active `MediaStreamTrack` hardware streams (turning off the webcam LED) and cancels `requestAnimationFrame` inference after configurable webpage inactivity (default `3 min` / `180,000 ms`), pauses inference on tab switch (`document.hidden === true`), and resumes cleanly via click-anywhere or **Resume Camera** without losing session results.
+- **Kinematic Debug Telemetry & Pose Simulator**: Toggleable telemetry drawer (`FPS`, latency, `facingSign`, `upperBodyCm`, `headToHipPx`, `pxToCm`, angles, dwell variance, visibility scores, fallback/occlusion flags, and camera lifecycle state) plus a built-in Head-to-Hip pose simulator for testing without a webcam.
 
 ---
 
-## Independent Exercise Modules & Clinical Thresholds
+## Quick install & Run
 
-### Side-View Modules (`90°` Lateral Profile)
-
-| Code | Module | Formula | Green | Yellow | Red | Anti-Cheating Guardrails |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1.1** | **Cervical Flexion** | `facingSign * (rel_end - rel_neut)` | `≥ 60°` | `45° – < 60°` | `< 45°` | Trunk sway `≤ 10°`; neck length ratio `0.80–1.15`; shoulder X-spread `≤ 0.35·L_trunk`; shoulder shrug `≤ 8%`; dwell `1.2s` (`< 3°`, `≤ 120°/s`) |
-| **1.2** | **Cervical Extension** | `facingSign * (rel_neut - rel_end)` | `≥ 60°` | `45° – < 60°` | `< 45°` | Backward trunk lean `≤ 10°`; shoulder shrug `≤ 8%`; shoulder X-spread `≤ 0.35·L_trunk`; dwell `1.2s` (`< 3°`, `≤ 120°/s`) |
-| **1.3** | **Cervical Protraction** | `X_protraction - X_neutral` (`cm`) | `> 7.0 cm` | `6.0 – 7.0 cm` | `< 6.0 cm` | Nodding substitution (`neckAngle` shift `≤ 15°`); trunk sway `≤ 10°`; scale lock `≤ 12%`; lateral alignment; dwell `1.2s` (`< 0.5 cm`) |
-| **1.4** | **Cervical Retraction** | `X_neutral - X_retraction` (`cm`) | `≥ 4.5 cm` | `3.0 – < 4.5 cm` | `< 3.0 cm` | Downward nodding (`≤ 15°`); backward trunk lean `≤ 10°`; shoulder shrug `≤ 8%`; lateral alignment; dwell `1.2s` (`< 0.5 cm`) |
-
-### Front-View Bilateral Modules (`0°` Facing Camera — Left & Right)
-
-| Code | Module | Formula | Green | Yellow | Red | Anti-Cheating Guardrails |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **2.1** | **Side Flexion** | `\|corrected_end - corrected_neut\|` (`headAngle - shoulderAngle`) | `≥ 45°` | `30° – < 45°` | `< 30°` | Shoulder hiking `≤ 8%`; lateral trunk lean `≤ 8°`; head yaw substitution `≤ 10°`; eye fallback if ear vis `< 0.60`; dwell `1.2s` (`< 3°`, `≤ 120°/s`) |
-| **2.2** | **Axial Rotation** | `score = (d_R - d_L)/(d_R + d_L)` (far-ear occlusion clamp `< 0.40`); `degLeft = clamp(90*(score_end - score_neut)/(1 - score_neut), 0, 90)`; `degRight = clamp(90*(score_neut - score_end)/(1 + score_neut), 0, 90)` | `≥ 75°` | `56° – < 75°` | `< 56°` | Torso/shoulder twist width drop `≤ 15%`; side-bending substitution `≤ 10°`; shoulder shrug `≤ 8%`; dwell `1.2s` (`< 3°`, `≤ 120°/s`) |
-
----
-
-## Project Structure
-
-```text
-├── index.html
-├── package.json
-├── README.md
-├── UPDATELOG.md
-├── CHANGES_DESCRIPTION.md
-└── src/
-    ├── App.tsx
-    ├── main.tsx
-    ├── styles.css
-    ├── types/
-    │   └── assessment.ts              # Landmark, SOP, guardrail, tier & telemetry types
-    ├── utils/
-    │   ├── kinematics.ts              # Denormalization, Head-to-Hip framing, pxToCm, smoothing
-    │   └── poseSimulator.ts           # 1.0m-1.5m Head-to-Hip synthetic 33-landmark generator
-    ├── modules/
-    │   └── exercises/
-    │       ├── index.ts               # Independent module registry
-    │       ├── flexion.ts             # Module 1.1
-    │       ├── extension.ts           # Module 1.2
-    │       ├── protraction.ts         # Module 1.3
-    │       ├── retraction.ts          # Module 1.4
-    │       ├── sideFlexion.ts         # Module 2.1 (Left & Right)
-    │       ├── axialRotation.ts       # Module 2.2 (Left & Right)
-    │       └── __tests__/
-    │           └── kinematicsAndModules.test.ts
-    ├── hooks/
-    │   ├── usePoseLandmarker.ts       # MediaPipe PoseLandmarker (WASM/GPU) + 1280x720 webcam
-    │   └── useAssessmentEngine.ts     # 4-step SOP state machine & auto-recalibration engine
-    └── components/
-        ├── ExerciseSelectorDashboard.tsx
-        ├── ModuleWorkspace.tsx
-        ├── LiveCameraOverlay.tsx
-        ├── GuardrailBanner.tsx
-        ├── RedPrescriptionCard.tsx    # Conditional Red-tier exercise cards + clinical citations
-        └── DebugTelemetryPanel.tsx
-```
-
----
-
-## Getting Started
-
-### Prerequisites
-- Node.js `>= 20` and npm `>= 10`
-- A webcam (or use the built-in **Demo Simulator** toggle directly inside any module)
-
-### Installation & Local Development
 ```bash
+git clone https://github.com/nbekajaya/dresio_pose_js
+cd dresio_pose_js
+npm ci
 npm install
-npm run dev
 ```
 
-Open the local URL printed by Vite (default `http://localhost:5173` or `http://localhost:5174`).
+**Run**
 
-### Unit Tests & Production Build
 ```bash
-# Run biomechanical, cut-off, occlusion & guardrail unit tests
-npm run test
-
-# Type-check & build production bundle
-npm run build
+npx vite
 ```
 
-> **Windows Note**: `package.json` maps `rollup` to `@rollup/wasm-node` via npm `overrides` so Vite and Vitest run cleanly on Windows 11 systems with Smart App Control / WDAC policies enabled.
+Open the local URL printed by Vite (default `http://localhost:5173`).
+
+### Additional Scripts
+```bash
+npm run test    # Run Vitest kinematics, framing, occlusion & guardrail unit tests
+npm run build   # Build production bundle with Vite
+```
 
 ---
 
-## Clinical Evidence References
+## Assessment Protocol (SOP)
 
-Red-tier corrective exercise cards incorporate protocols informed by peer-reviewed cervical spine rehabilitation literature:
-- **Apti et al. (2023)** — Cervical range of motion, stretching, and deep cervical flexor outcomes.
-- **Satpute et al. (2024)** — Mulligan sustained natural apophyseal glide (SNAG) mobilization for cervical rotation (C1–C2) and extension restoration.
-- **Quek et al. (2014)** — Thoracic kyphosis, forward head posture (protraction/retraction), and upper cervical mobility relationships.
-- **Severinsson et al. (2012)** — Isometric and active cervical stabilization protocols for neck mobility and motor control.
+### Camera Setup & Lifecycle
+- **Video Stream**: `1280×720` resolution at `30 fps` (local WASM/GPU inference).
+- **Framing Distance**: `1.0m – 1.5m` seated or standing with **Head-to-Hip** landmarks visible (top of head/ears down to hips `23`, `24`; ankles not required).
+- **Visibility Gate**: Near-side ear (`7`/`8`) and near-side hip (`23`/`24`) require `visibility > 0.60`; bilateral shoulders (`11`, `12`) and hips (`23`, `24`) average midpoints when `> 0.50` with automatic single near-side fallback.
+- **Auto-Stop on Inactivity**: Webpage interactions (`click`, `pointerdown`, `keydown`, `touchstart`, module switch) reset the idle timer (default `3 min`). On timeout, all `MediaStreamTrack` instances stop and inference halts until the user clicks anywhere or presses **Resume Camera**. Switching browser tabs (`document.hidden === true`) automatically pauses `requestAnimationFrame` inference.
 
-> *Disclaimer: This software is intended for posture screening, movement tracking, and educational clinical support. It does not replace an in-person medical diagnosis; users experiencing radiating pain, numbness, dizziness, or sharp symptoms should stop immediately and consult a licensed clinician.*
+### 4-Step Single-Exercise Workflow
+1. **`IDLE_ALIGNMENT`**: Verifies Head-to-Hip framing, two-tier visibility gates, and `90°` side profile or `0°` frontal orientation.
+2. **`CALIBRATING_NEUTRAL`**: 3-second neutral upright hold capturing a 10–15 frame rolling baseline (`relativeAngle_neutral`, `trunkAngle_neutral`, `facingSign`, `upperBodyCm = height * 0.48`, `pxToCm`, `axialScoreNeutral`).
+3. **`ACTIVE_EXECUTION`**: Tracks live excursion while enforcing dedicated anti-cheating guardrails and a `1.2s` steady endpoint dwell gate (`< 3°` variance & `≤ 120°/s`, or `< 0.5 cm` horizontal drift).
+4. **`ENDPOINT_LOCKED`**: Locks final ROM score (and both Left/Right endpoints for bilateral front-view modules) and classifies into **Green / Yellow / Red**.
+
+### ROM Classification Threshold Table
+
+| Code | Exercise Module | View | Green | Yellow | Red |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **1.1** | Cervical Flexion (`flexion.js`) | Side (`90°`) | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.2** | Cervical Extension (`extension.js`) | Side (`90°`) | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.3** | Cervical Protraction (`protraction.js`) | Side (`90°`) | `> 7.0 cm` | `6.0 – 7.0 cm` | `< 6.0 cm` |
+| **1.4** | Cervical Retraction (`retraction.js`) | Side (`90°`) | `≥ 4.5 cm` | `3.0 – < 4.5 cm` | `< 3.0 cm` |
+| **2.1** | Side Flexion (`sideFlexion.js`, L & R) | Front (`0°`) | `≥ 45°` | `30° – < 45°` | `< 30°` |
+| **2.2** | Axial Rotation (`axialRotation.js`, L & R) | Front (`0°`) | `≥ 75°` | `56° – < 75°` | `< 56°` |
+
+### Auto-Recalibration Triggers
+During `ACTIVE_EXECUTION`, the SOP engine automatically resets to `IDLE_ALIGNMENT` with a status notice when:
+- Head-to-Hip framing or shoulder/hip visibility is lost continuously for `> 2.5s`.
+- Trunk pixel length (`L_trunk`) drifts by `> 25%` continuously for `> 2.0s` (major camera distance change).
+- Side-view `facingSign` flips continuously for `> 1.0s`.
+
+---
+
+## Attributions
+- MediaPipe
+- DeepSeek

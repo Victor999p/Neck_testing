@@ -2,39 +2,29 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Info,
   Ruler,
   Shield,
 } from 'lucide-react';
 import {
-  ExerciseId,
-  ExerciseModuleConfig,
-  ModuleAssessmentResult,
-} from '../types/assessment';
-import { EXERCISE_MODULES } from '../modules/exercises';
-import { useAssessmentEngine } from '../hooks/useAssessmentEngine';
-import { PoseDetectionFrame, usePoseLandmarker } from '../hooks/usePoseLandmarker';
+  DEFAULT_IDLE_TIMEOUT_MS,
+  IDLE_TIMEOUT_OPTIONS,
+} from '../constants/assessment.js';
+import { EXERCISE_MODULES } from '../modules/exercises/index.js';
+import { useAssessmentEngine } from '../hooks/useAssessmentEngine.js';
+import { useIdleCameraGuard } from '../hooks/useIdleCameraGuard.js';
+import { usePoseLandmarker } from '../hooks/usePoseLandmarker.js';
 import {
   DEFAULT_SIMULATION_CONTROLS,
-  SimulationControls,
   generateSimulatedLandmarks,
-} from '../utils/poseSimulator';
-import { LiveCameraOverlay } from './LiveCameraOverlay';
-import { GuardrailBanner } from './GuardrailBanner';
-import { RedPrescriptionCard } from './RedPrescriptionCard';
-import { DebugTelemetryPanel } from './DebugTelemetryPanel';
+} from '../utils/poseSimulator.js';
+import { LiveCameraOverlay } from './LiveCameraOverlay.jsx';
+import { GuardrailBanner } from './GuardrailBanner.jsx';
+import { OutcomeSummaryCard } from './OutcomeSummaryCard.jsx';
+import { DebugTelemetryPanel } from './DebugTelemetryPanel.jsx';
 
-interface ModuleWorkspaceProps {
-  moduleConfig: ExerciseModuleConfig;
-  subjectHeightCm: number;
-  onSubjectHeightChange: (cm: number) => void;
-  results: Partial<Record<ExerciseId, ModuleAssessmentResult>>;
-  onModuleComplete: (result: ModuleAssessmentResult) => void;
-  onSelectExercise: (id: ExerciseId) => void;
-  onBackToDashboard: () => void;
-}
-
-export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
+export function ModuleWorkspace({
   moduleConfig,
   subjectHeightCm,
   onSubjectHeightChange,
@@ -42,19 +32,28 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
   onModuleComplete,
   onSelectExercise,
   onBackToDashboard,
-}) => {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+}) {
+  const videoRef = useRef(null);
   const [debugOpen, setDebugOpen] = useState(false);
-  const [simulation, setSimulation] = useState<SimulationControls>(
-    DEFAULT_SIMULATION_CONTROLS
-  );
+  const [simulation, setSimulation] = useState(DEFAULT_SIMULATION_CONTROLS);
+  const [idleTimeoutMs, setIdleTimeoutMs] = useState(DEFAULT_IDLE_TIMEOUT_MS);
   const simulationRef = useRef(simulation);
+
+  const {
+    isIdlePaused,
+    isTabHidden,
+    idleRemainingSec,
+    resumeFromIdle,
+  } = useIdleCameraGuard({
+    timeoutMs: idleTimeoutMs,
+    activeModuleKey: moduleConfig.id,
+    enabled: true,
+  });
 
   useEffect(() => {
     simulationRef.current = simulation;
   }, [simulation]);
 
-  // Reset simulation excursion/cheats whenever switching exercises (keep enabled state)
   useEffect(() => {
     setSimulation((prev) => ({
       ...DEFAULT_SIMULATION_CONTROLS,
@@ -77,7 +76,7 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
   });
 
   const handleWebcamFrame = useCallback(
-    (frame: PoseDetectionFrame) => {
+    (frame) => {
       if (simulationRef.current.enabled) return;
       processFrame(
         frame.landmarks,
@@ -95,12 +94,13 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
     usePoseLandmarker({
       videoRef,
       enabled: !simulation.enabled,
+      idlePaused: isIdlePaused,
+      tabHidden: isTabHidden,
       onFrame: handleWebcamFrame,
     });
 
-  // 30 fps synthetic simulation loop when Demo Simulator is toggled ON
   useEffect(() => {
-    if (!simulation.enabled) return;
+    if (!simulation.enabled || isIdlePaused || isTabHidden) return;
 
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -118,20 +118,24 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
     }, 33);
 
     return () => window.clearInterval(timer);
-  }, [simulation.enabled, moduleConfig.id, moduleConfig.viewMode, subjectHeightCm, processFrame]);
+  }, [
+    simulation.enabled,
+    isIdlePaused,
+    isTabHidden,
+    moduleConfig.id,
+    moduleConfig.viewMode,
+    subjectHeightCm,
+    processFrame,
+  ]);
 
-  const handleUpdateSimulation = useCallback(
-    (patch: Partial<SimulationControls>) => {
-      setSimulation((prev) => ({ ...prev, ...patch }));
-    },
-    []
-  );
+  const handleUpdateSimulation = useCallback((patch) => {
+    setSimulation((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const activeResult = engineState.lockedResult;
 
   return (
     <div className="workspace">
-      {/* Header Navigation Bar */}
       <header className="workspace-header">
         <div className="workspace-header__left">
           <button
@@ -149,7 +153,26 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
         </div>
 
         <div className="workspace-header__right">
-          <label className="inline-height-control" title="Subject height for pxToCm calibration">
+          <label
+            className="inline-timeout-control"
+            title="Auto-stop webcam and pause inference after webpage inactivity"
+          >
+            <Clock size={14} className="text-sky" />
+            <span>Auto-stop:</span>
+            <select
+              aria-label="Idle camera auto-stop timeout"
+              value={idleTimeoutMs}
+              onChange={(e) => setIdleTimeoutMs(Number(e.target.value))}
+            >
+              {IDLE_TIMEOUT_OPTIONS.map((opt) => (
+                <option key={opt.ms} value={opt.ms}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="inline-height-control" title="Subject height for Head-to-Hip pxToCm calibration">
             <Ruler size={14} className="text-sky" />
             <input
               type="number"
@@ -168,7 +191,6 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
         </div>
       </header>
 
-      {/* Independent Quick Module Switcher Strip */}
       <nav className="module-switcher" aria-label="Independent exercise modules">
         {EXERCISE_MODULES.map((m) => {
           const res = results[m.id];
@@ -193,7 +215,6 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
         })}
       </nav>
 
-      {/* Main Split Clinical Workspace */}
       <div className="workspace-grid">
         <div className="workspace-main">
           <LiveCameraOverlay
@@ -203,6 +224,10 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
             modelStatus={modelStatus}
             cameraStatus={cameraStatus}
             errorMessage={errorMessage}
+            idlePaused={isIdlePaused}
+            tabHidden={isTabHidden}
+            idleRemainingSec={idleRemainingSec}
+            onResumeCamera={resumeFromIdle}
             simulation={simulation}
             onUpdateSimulation={handleUpdateSimulation}
             onStartCalibration={startCalibration}
@@ -225,12 +250,15 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
             telemetry={engineState.telemetry}
             delegate={delegate}
             simulationEnabled={simulation.enabled}
+            idlePaused={isIdlePaused}
+            tabHidden={isTabHidden}
+            idleRemainingSec={idleRemainingSec}
           />
         </div>
 
         <aside className="workspace-sidebar">
           {activeResult ? (
-            <RedPrescriptionCard
+            <OutcomeSummaryCard
               moduleConfig={moduleConfig}
               result={activeResult}
               onRetest={() => {
@@ -272,26 +300,22 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
               <div className="protocol-section">
                 <div className="protocol-section__head">
                   <Shield size={16} className="text-sky" />
-                  <h3>Clinical Cut-Offs</h3>
+                  <h3>ROM Classification Cut-Offs</h3>
                 </div>
                 <div className="cutoff-table">
                   <div className="cutoff-row cutoff-row--green">
-                    <span>Green (Normal)</span>
+                    <span>Green Tier</span>
                     <strong>{moduleConfig.cutoffs.greenLabel}</strong>
                   </div>
                   <div className="cutoff-row cutoff-row--yellow">
-                    <span>Yellow (Mild Restriction)</span>
+                    <span>Yellow Tier</span>
                     <strong>{moduleConfig.cutoffs.yellowLabel}</strong>
                   </div>
                   <div className="cutoff-row cutoff-row--red">
-                    <span>Red (Actionable Deficit)</span>
+                    <span>Red Tier</span>
                     <strong>{moduleConfig.cutoffs.redLabel}</strong>
                   </div>
                 </div>
-                <p className="protocol-footnote">
-                  Targeted exercise prescriptions display automatically when a locked
-                  assessment scores <strong>Red</strong>.
-                </p>
               </div>
 
               <div className="protocol-section">
@@ -300,7 +324,7 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
                   <h3>Endpoint Lock Gate</h3>
                 </div>
                 <p className="protocol-text protocol-text--sm">
-                  Hold steady at your comfortable maximum for{' '}
+                  Hold steady at maximum excursion for{' '}
                   <strong>{(moduleConfig.dwellConfig.durationMs / 1000).toFixed(1)}s</strong>{' '}
                   with variance &lt;{' '}
                   <strong>
@@ -310,7 +334,7 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
                   {moduleConfig.dwellConfig.maxVelocityPerSec
                     ? ` and velocity ≤ ${moduleConfig.dwellConfig.maxVelocityPerSec}°/s`
                     : ''}
-                  , while satisfying all anti-cheating guardrails.
+                  , with zero active anti-cheating guardrail flags.
                 </p>
               </div>
             </div>
@@ -319,4 +343,4 @@ export const ModuleWorkspace: React.FC<ModuleWorkspaceProps> = ({
       </div>
     </div>
   );
-};
+}

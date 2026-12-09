@@ -8,29 +8,15 @@ import {
   Ruler,
   Sliders,
 } from 'lucide-react';
-import {
-  AssessmentTier,
-  ExerciseId,
-  ExerciseModuleConfig,
-  ModuleAssessmentResult,
-} from '../types/assessment';
-import { EXERCISE_MODULES } from '../modules/exercises';
+import { EXERCISE_MODULES } from '../modules/exercises/index.js';
 
-interface ExerciseSelectorDashboardProps {
-  selectedExerciseId: ExerciseId | null;
-  results: Partial<Record<ExerciseId, ModuleAssessmentResult>>;
-  subjectHeightCm: number;
-  onSubjectHeightChange: (cm: number) => void;
-  onSelectExercise: (id: ExerciseId) => void;
-}
-
-function tierBadgeClass(tier: AssessmentTier): string {
+function tierBadgeClass(tier) {
   if (tier === 'GREEN') return 'badge-green';
   if (tier === 'YELLOW') return 'badge-yellow';
   return 'badge-red';
 }
 
-function formatResultSummary(result: ModuleAssessmentResult): string {
+function formatResultSummary(result) {
   const unitStr = result.unit === 'deg' ? '°' : ' cm';
   if (result.bilateralValues) {
     const l = result.bilateralValues.LEFT?.value;
@@ -42,22 +28,20 @@ function formatResultSummary(result: ModuleAssessmentResult): string {
   return `${(result.singleValue ?? result.peakValue).toFixed(1)}${unitStr}`;
 }
 
-export const ExerciseSelectorDashboard: React.FC<ExerciseSelectorDashboardProps> = ({
+export function ExerciseSelectorDashboard({
   selectedExerciseId,
   results,
   subjectHeightCm,
   onSubjectHeightChange,
   onSelectExercise,
-}) => {
+}) {
   const sideViewModules = EXERCISE_MODULES.filter((m) => m.viewMode === 'SIDE_VIEW');
   const frontViewModules = EXERCISE_MODULES.filter((m) => m.viewMode === 'FRONT_VIEW');
 
-  const completedList = Object.values(results).filter(
-    (r): r is ModuleAssessmentResult => Boolean(r)
-  );
+  const completedList = Object.values(results).filter(Boolean);
   const redCount = completedList.filter((r) => r.overallTier === 'RED').length;
 
-  const renderCard = (mod: ExerciseModuleConfig) => {
+  const renderCard = (mod) => {
     const res = results[mod.id];
     const isSelected = selectedExerciseId === mod.id;
 
@@ -113,9 +97,9 @@ export const ExerciseSelectorDashboard: React.FC<ExerciseSelectorDashboardProps>
           <h1 className="dashboard-title">Cervical ROM &amp; Posture Assessment Suite</h1>
           <p className="dashboard-desc">
             Select any movement module independently. Positioned 1.0m–1.5m away (Head-to-Hip
-            in frame), each module runs a 3-second neutral calibration, enforces dedicated
-            anti-cheating guardrails, applies clinical cut-offs, and displays evidence-backed
-            corrective prescriptions exclusively when a module scores Red.
+            in frame), each module performs a 3-second neutral calibration, computes denormalized
+            kinematics, enforces dedicated anti-cheating guardrails, and scores locked ROM
+            endpoints against Red / Yellow / Green thresholds.
           </p>
         </div>
 
@@ -156,21 +140,21 @@ export const ExerciseSelectorDashboard: React.FC<ExerciseSelectorDashboardProps>
             <CheckCircle2 size={16} className="text-emerald" />
             <span>
               <strong>{completedList.length}</strong> / {EXERCISE_MODULES.length} modules
-              assessed
+              scored
             </span>
           </div>
           {redCount > 0 ? (
             <div className="summary-stat summary-stat--red">
               <AlertTriangle size={16} />
               <span>
-                <strong>{redCount}</strong> Red-tier flag{redCount > 1 ? 's' : ''} with
-                targeted corrective protocol{redCount > 1 ? 's' : ''}
+                <strong>{redCount}</strong> module{redCount > 1 ? 's' : ''} scored in Red
+                threshold band
               </span>
             </div>
           ) : (
             <div className="summary-stat">
               <Sliders size={16} className="text-sky" />
-              <span>No Red-tier deficits detected in completed modules</span>
+              <span>All completed modules scored Green or Yellow</span>
             </div>
           )}
         </div>
@@ -188,11 +172,11 @@ export const ExerciseSelectorDashboard: React.FC<ExerciseSelectorDashboardProps>
       <section className="module-group">
         <div className="module-group__header">
           <Eye size={16} className="text-sky" />
-          <h2>Front-View Modules (Coronal &amp; Transverse Planes · Facing Camera)</h2>
+          <h2>Front-View Modules (Coronal &amp; Transverse Planes · 0° Facing)</h2>
           <span className="group-tag">2 Bilateral Modules</span>
         </div>
         <div className="module-grid module-grid--two">{frontViewModules.map(renderCard)}</div>
       </section>
     </div>
   );
-};
+}

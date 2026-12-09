@@ -1,42 +1,34 @@
-import {
-  CameraViewMode,
-  FramingStatus,
-  KinematicsSnapshot,
-  NeutralBaseline,
-  NormalizedLandmark,
-  PixelPoint,
-  PoseLandmarkIndex as LM,
-} from '../types/assessment';
+import { PoseLandmarkIndex as LM } from '../constants/assessment.js';
 
-export const VISIBILITY_THRESHOLDS = {
+export const VISIBILITY_THRESHOLDS = Object.freeze({
   PRIMARY_SIDE_LANDMARK: 0.6, // Near-side ear (7/8) & near-side hip (23/24)
   BILATERAL_MIDPOINT: 0.5, // Bilateral shoulders (11/12) & hips (23/24)
   FAR_EAR_OCCLUSION: 0.4, // Smooth occlusion clamp threshold for axial rotation
   EYE_FALLBACK: 0.5, // Eyes (2/5) fallback for front-view side flexion
-} as const;
+});
 
 export const UPPER_BODY_HEIGHT_RATIO = 0.48;
 export const SMOOTHING_WINDOW_FRAMES = 12;
 
-export function clamp(value: number, min: number, max: number): number {
+export function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function normalizeAngle180(angleDeg: number): number {
+export function normalizeAngle180(angleDeg) {
   let a = (((angleDeg + 180) % 360) + 360) % 360 - 180;
   if (a === -180) a = 180;
   return a;
 }
 
-export function radToDeg(rad: number): number {
+export function radToDeg(rad) {
   return (rad * 180) / Math.PI;
 }
 
-export function euclideanDistance(a: PixelPoint, b: PixelPoint): number {
+export function euclideanDistance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
-export function midpoint(a: PixelPoint, b: PixelPoint): PixelPoint {
+export function midpoint(a, b) {
   return {
     x: (a.x + b.x) / 2,
     y: (a.y + b.y) / 2,
@@ -46,13 +38,9 @@ export function midpoint(a: PixelPoint, b: PixelPoint): PixelPoint {
 
 /**
  * Aspect-ratio denormalization: scales MediaPipe normalized [0, 1] landmarks
- * by true videoWidth & videoHeight prior to any angular or Euclidean calculation.
+ * by videoWidth and videoHeight prior to computing angles or distances.
  */
-export function denormalizeLandmarks(
-  landmarks: NormalizedLandmark[],
-  videoWidth: number,
-  videoHeight: number
-): PixelPoint[] {
+export function denormalizeLandmarks(landmarks, videoWidth, videoHeight) {
   return landmarks.map((lm) => ({
     x: lm.x * videoWidth,
     y: lm.y * videoHeight,
@@ -64,14 +52,12 @@ export function denormalizeLandmarks(
  * Rolling 10-15 frame smoothing buffer for scalar telemetry & baseline averaging.
  */
 export class RollingBuffer {
-  private readonly capacity: number;
-  private values: number[] = [];
-
   constructor(capacity = SMOOTHING_WINDOW_FRAMES) {
     this.capacity = capacity;
+    this.values = [];
   }
 
-  push(value: number): number {
+  push(value) {
     this.values.push(value);
     if (this.values.length > this.capacity) {
       this.values.shift();
@@ -79,7 +65,7 @@ export class RollingBuffer {
     return this.mean();
   }
 
-  mean(): number {
+  mean() {
     if (this.values.length === 0) return 0;
     let sum = 0;
     for (let i = 0; i < this.values.length; i++) {
@@ -88,78 +74,27 @@ export class RollingBuffer {
     return sum / this.values.length;
   }
 
-  min(): number {
+  min() {
     if (this.values.length === 0) return 0;
     return Math.min(...this.values);
   }
 
-  max(): number {
+  max() {
     if (this.values.length === 0) return 0;
     return Math.max(...this.values);
   }
 
-  range(): number {
+  range() {
     if (this.values.length < 2) return 0;
     return this.max() - this.min();
   }
 
-  stdDev(): number {
-    if (this.values.length < 2) return 0;
-    const avg = this.mean();
-    let sq = 0;
-    for (let i = 0; i < this.values.length; i++) {
-      const diff = this.values[i] - avg;
-      sq += diff * diff;
-    }
-    return Math.sqrt(sq / this.values.length);
-  }
-
-  size(): number {
+  size() {
     return this.values.length;
   }
 
-  reset(): void {
+  reset() {
     this.values = [];
-  }
-}
-
-/**
- * Circular rolling mean buffer for angular values in degrees [-180, 180].
- */
-export class CircularAngleBuffer {
-  private readonly capacity: number;
-  private sinValues: number[] = [];
-  private cosValues: number[] = [];
-
-  constructor(capacity = SMOOTHING_WINDOW_FRAMES) {
-    this.capacity = capacity;
-  }
-
-  push(angleDeg: number): number {
-    const rad = (angleDeg * Math.PI) / 180;
-    this.sinValues.push(Math.sin(rad));
-    this.cosValues.push(Math.cos(rad));
-    if (this.sinValues.length > this.capacity) {
-      this.sinValues.shift();
-      this.cosValues.shift();
-    }
-    return this.mean();
-  }
-
-  mean(): number {
-    if (this.sinValues.length === 0) return 0;
-    let s = 0;
-    let c = 0;
-    for (let i = 0; i < this.sinValues.length; i++) {
-      s += this.sinValues[i];
-      c += this.cosValues[i];
-    }
-    return radToDeg(Math.atan2(s / this.sinValues.length, c / this.cosValues.length));
-  }
-
-  reset(): void {
-    this.sinValues = [];
-    this.cosValues = [];
   }
 }
 
@@ -167,15 +102,13 @@ export class CircularAngleBuffer {
  * Multi-frame landmark smoother (rolling average across last N frames).
  */
 export class LandmarkRollingSmoother {
-  private readonly windowSize: number;
-  private history: PixelPoint[][] = [];
-
   constructor(windowSize = SMOOTHING_WINDOW_FRAMES) {
     this.windowSize = windowSize;
+    this.history = [];
   }
 
-  smooth(points: PixelPoint[]): PixelPoint[] {
-    if (points.length === 0) return [];
+  smooth(points) {
+    if (!points || points.length === 0) return [];
     this.history.push(points);
     if (this.history.length > this.windowSize) {
       this.history.shift();
@@ -183,7 +116,7 @@ export class LandmarkRollingSmoother {
 
     const count = this.history.length;
     const len = points.length;
-    const smoothed: PixelPoint[] = new Array(len);
+    const smoothed = new Array(len);
 
     for (let i = 0; i < len; i++) {
       let sx = 0;
@@ -205,7 +138,7 @@ export class LandmarkRollingSmoother {
     return smoothed;
   }
 
-  reset(): void {
+  reset() {
     this.history = [];
   }
 }
@@ -213,13 +146,9 @@ export class LandmarkRollingSmoother {
 /**
  * Computes Head-to-Hip vertical pixel height from ear/eye level down to HipMid.
  * Paired with upperBodyCm = subjectHeightCm * 0.48 to compute pxToCm for
- * seated or standing assessments at 1.0m - 1.5m distance.
+ * 1.0m - 1.5m seated or standing assessments.
  */
-export function computeHeadToHipPixelHeight(
-  points: PixelPoint[],
-  hipMid: PixelPoint,
-  nearEarIndex: 7 | 8
-): number {
+export function computeHeadToHipPixelHeight(points, hipMid, nearEarIndex) {
   const cranialCandidates = [
     points[nearEarIndex],
     points[LM.LEFT_EYE],
@@ -236,20 +165,20 @@ export function computeHeadToHipPixelHeight(
 
 /**
  * Evaluates Head-to-Hip framing (1.0m - 1.5m seated/standing), two-tier visibility gate,
- * and view-mode orientation alignment. Ankles are NOT required.
+ * and view-mode orientation alignment. Ankle landmarks are not required.
  */
 export function evaluateFraming(
-  points: PixelPoint[],
-  videoWidth: number,
-  videoHeight: number,
-  viewMode: CameraViewMode,
-  nearEarIndex: 7 | 8,
-  nearHipIndex: 23 | 24,
-  trunkLengthPx: number,
-  headToHipHeightPx: number,
-  shoulderXSpreadPx: number
-): FramingStatus {
-  const issues: string[] = [];
+  points,
+  videoWidth,
+  videoHeight,
+  viewMode,
+  nearEarIndex,
+  nearHipIndex,
+  trunkLengthPx,
+  headToHipHeightPx,
+  shoulderXSpreadPx
+) {
+  const issues = [];
 
   const nose = points[LM.NOSE];
   const nearEar = points[nearEarIndex];
@@ -263,7 +192,7 @@ export function evaluateFraming(
   const leftHip = points[LM.LEFT_HIP];
   const rightHip = points[LM.RIGHT_HIP];
 
-  const inBounds = (pt: PixelPoint) =>
+  const inBounds = (pt) =>
     pt.x >= videoWidth * 0.02 &&
     pt.x <= videoWidth * 0.98 &&
     pt.y >= videoHeight * 0.02 &&
@@ -274,7 +203,6 @@ export function evaluateFraming(
     (leftHip.visibility > VISIBILITY_THRESHOLDS.BILATERAL_MIDPOINT && inBounds(leftHip)) ||
     (rightHip.visibility > VISIBILITY_THRESHOLDS.BILATERAL_MIDPOINT && inBounds(rightHip));
 
-  // Head-to-hip span should occupy a reasonable vertical portion of frame (seated/standing 1.0m - 1.5m)
   const headToHipVisible =
     headInFrame &&
     hipsInFrame &&
@@ -283,11 +211,10 @@ export function evaluateFraming(
 
   if (!headToHipVisible) {
     issues.push(
-      'Position yourself 1.0m–1.5m away so your Head-to-Hip region (ears down to hips) is clearly framed'
+      'Position yourself 1.0m–1.5m away so your Head-to-Hip region (ears down to hips) is framed'
     );
   }
 
-  // Two-tier visibility gate:
   // Tier 1: Primary side-view landmarks (near-side ear & near-side hip) require visibility > 0.60
   const nearEarPrimaryOk = nearEar.visibility > VISIBILITY_THRESHOLDS.PRIMARY_SIDE_LANDMARK;
   const nearHipPrimaryOk = nearHip.visibility > VISIBILITY_THRESHOLDS.PRIMARY_SIDE_LANDMARK;
@@ -316,7 +243,7 @@ export function evaluateFraming(
   if (!hipPrimaryOk) {
     issues.push(
       viewMode === 'SIDE_VIEW'
-        ? 'Ensure your near-side hip is clearly visible in frame (visibility > 0.60)'
+        ? 'Ensure your near-side hip is visible in frame (visibility > 0.60)'
         : 'Ensure your hips are visible in the lower frame'
     );
   }
@@ -341,21 +268,19 @@ export function evaluateFraming(
   const bilateralMidpointsValid = anyShoulder && anyHip;
 
   if (!bilateralMidpointsValid) {
-    issues.push('Keep shoulders and hips clearly visible for trunk alignment');
+    issues.push('Keep shoulders and hips visible for trunk alignment');
   }
 
-  // View orientation check (90° side profile vs 0° frontal view)
+  // Orientation alignment (90° side profile vs 0° frontal view)
   let orientationValid = true;
   if (viewMode === 'SIDE_VIEW') {
     if (trunkLengthPx > 1 && shoulderXSpreadPx > 0.35 * trunkLengthPx) {
       orientationValid = false;
       issues.push('Turn into a full 90° side profile (shoulders stacked)');
     }
-  } else {
-    if (trunkLengthPx > 1 && shoulderXSpreadPx < 0.32 * trunkLengthPx) {
-      orientationValid = false;
-      issues.push('Turn to face the camera squarely (0° front view)');
-    }
+  } else if (trunkLengthPx > 1 && shoulderXSpreadPx < 0.32 * trunkLengthPx) {
+    orientationValid = false;
+    issues.push('Turn to face the camera squarely (0° front view)');
   }
 
   return {
@@ -377,16 +302,16 @@ export function evaluateFraming(
 }
 
 /**
- * Computes complete Head-to-Hip biomechanical snapshot from a single frame of landmarks.
+ * Computes complete Head-to-Hip kinematic snapshot from raw MediaPipe landmarks.
  */
 export function computeKinematicsSnapshot(
-  rawLandmarks: NormalizedLandmark[],
-  videoWidth: number,
-  videoHeight: number,
-  viewMode: CameraViewMode,
-  timestampMs: number,
-  smoother?: LandmarkRollingSmoother
-): KinematicsSnapshot | null {
+  rawLandmarks,
+  videoWidth,
+  videoHeight,
+  viewMode,
+  timestampMs,
+  smoother
+) {
   if (!rawLandmarks || rawLandmarks.length < 33 || videoWidth <= 0 || videoHeight <= 0) {
     return null;
   }
@@ -405,15 +330,15 @@ export function computeKinematicsSnapshot(
   const rightHip = pts[LM.RIGHT_HIP];
 
   // Near-side landmark selection (higher visibility between 7 and 8)
-  const nearEarIndex: 7 | 8 = leftEar.visibility >= rightEar.visibility ? 7 : 8;
-  const nearShoulderIndex: 11 | 12 = nearEarIndex === 7 ? 11 : 12;
-  const nearHipIndex: 23 | 24 = nearEarIndex === 7 ? 23 : 24;
+  const nearEarIndex = leftEar.visibility >= rightEar.visibility ? 7 : 8;
+  const nearShoulderIndex = nearEarIndex === 7 ? 11 : 12;
+  const nearHipIndex = nearEarIndex === 7 ? 23 : 24;
 
   const earNear = pts[nearEarIndex];
   const shoulderNear = pts[nearShoulderIndex];
   const hipNear = pts[nearHipIndex];
 
-  // Two-tier bilateral midpoints with automatic fallback to single near-side landmark when far-side visibility <= 0.50
+  // Bilateral midpoints (> 0.50) with automatic single near-side fallback
   const bilateralShouldersOk =
     leftShoulder.visibility > VISIBILITY_THRESHOLDS.BILATERAL_MIDPOINT &&
     rightShoulder.visibility > VISIBILITY_THRESHOLDS.BILATERAL_MIDPOINT;
@@ -426,8 +351,8 @@ export function computeKinematicsSnapshot(
     rightHip.visibility > VISIBILITY_THRESHOLDS.BILATERAL_MIDPOINT;
   const hipMid = bilateralHipsOk ? midpoint(leftHip, rightHip) : hipNear;
 
-  // Facing direction sign (+1 facing right if x_nose > x_ear_near, -1 facing left)
-  const facingSign: 1 | -1 = nose.x >= earNear.x ? 1 : -1;
+  // Facing direction sign (+1 facing right if x_nose >= x_ear_near, -1 facing left)
+  const facingSign = nose.x >= earNear.x ? 1 : -1;
 
   // Side-view trunk & neck vectors
   const trunkAngleDeg = radToDeg(
@@ -441,11 +366,10 @@ export function computeKinematicsSnapshot(
   const trunkLengthPx = Math.max(1, euclideanDistance(shoulderMid, hipMid));
   const neckLengthPx = Math.max(1, euclideanDistance(earNear, shoulderMid));
 
-  // Shoulder horizontal spread (for lateral alignment guard & front-view check)
   const shoulderXSpreadPx = Math.abs(leftShoulder.x - rightShoulder.x);
   const shoulderWidthPx = euclideanDistance(leftShoulder, rightShoulder);
 
-  // Front-view angles (ears 7 & 8, with automatic fallback to eyes 2 & 5 if ear visibility < 0.60)
+  // Front-view angles (ears 7 & 8, fallback to eyes 2 & 5 when ear visibility < 0.60)
   const useEarLine =
     leftEar.visibility >= VISIBILITY_THRESHOLDS.PRIMARY_SIDE_LANDMARK &&
     rightEar.visibility >= VISIBILITY_THRESHOLDS.PRIMARY_SIDE_LANDMARK;
@@ -459,12 +383,12 @@ export function computeKinematicsSnapshot(
     Math.atan2(rightShoulder.y - leftShoulder.y, rightShoulder.x - leftShoulder.x)
   );
   const correctedHeadAngleDeg = normalizeAngle180(headAngleDeg - shoulderAngleDeg);
-  const frontPolarity: 1 | -1 = headRightPt.x < headLeftPt.x ? 1 : -1;
+  const frontPolarity = headRightPt.x < headLeftPt.x ? 1 : -1;
 
-  // Lateral trunk lean relative to true vertical (-90 deg in image coordinates)
+  // Lateral trunk lean relative to vertical (-90 deg in pixel coordinates)
   const lateralTrunkTiltDeg = Math.abs(normalizeAngle180(trunkAngleDeg - -90));
 
-  // Front-view axial rotation: 2D pixel distances d_L, d_R with smooth far-ear occlusion clamp when visibility < 0.40
+  // Front-view axial rotation: 2D pixel distances d_L, d_R with smooth far-ear occlusion clamp (< 0.40)
   const rawDistLeft = euclideanDistance(nose, leftEar);
   const rawDistRight = euclideanDistance(nose, rightEar);
   let noseLeftEarDistPx = rawDistLeft;
@@ -475,7 +399,6 @@ export function computeKinematicsSnapshot(
     leftEar.visibility < VISIBILITY_THRESHOLDS.FAR_EAR_OCCLUSION &&
     rightEar.visibility >= VISIBILITY_THRESHOLDS.FAR_EAR_OCCLUSION
   ) {
-    // Deep Left turn: anatomical left ear rotates behind head; smoothly attenuate occluded distance
     const occlusionWeight = clamp(
       leftEar.visibility / VISIBILITY_THRESHOLDS.FAR_EAR_OCCLUSION,
       0,
@@ -487,7 +410,6 @@ export function computeKinematicsSnapshot(
     rightEar.visibility < VISIBILITY_THRESHOLDS.FAR_EAR_OCCLUSION &&
     leftEar.visibility >= VISIBILITY_THRESHOLDS.FAR_EAR_OCCLUSION
   ) {
-    // Deep Right turn: anatomical right ear rotates behind head; smoothly attenuate occluded distance
     const occlusionWeight = clamp(
       rightEar.visibility / VISIBILITY_THRESHOLDS.FAR_EAR_OCCLUSION,
       0,
@@ -497,12 +419,10 @@ export function computeKinematicsSnapshot(
     farEarOcclusionClamped = true;
   }
 
-  // Normalized score = (d_R - d_L) / (d_R + d_L); positive = Left turn, negative = Right turn
   const distSum = Math.max(1e-6, noseRightEarDistPx + noseLeftEarDistPx);
   const axialScore = clamp((noseRightEarDistPx - noseLeftEarDistPx) / distSum, -1, 1);
   const axialYawDeg = axialScore * 90;
 
-  // Head-to-Hip vertical pixel height & protraction/retraction horizontal offset
   const headToHipHeightPx = computeHeadToHipPixelHeight(pts, hipMid, nearEarIndex);
   const xNoseToShoulderPx = facingSign * (nose.x - shoulderNear.x);
 
@@ -559,21 +479,17 @@ export function computeKinematicsSnapshot(
 }
 
 /**
- * Builds a calibrated NeutralBaseline from 10-15 rolling neutral frames using
- * Head-to-Hip scale calibration: upperBodyCm = subjectHeightCm * 0.48,
+ * Builds calibrated neutral baseline from 10-15 rolling frames using Head-to-Hip
+ * pixel-to-cm calibration: upperBodyCm = subjectHeightCm * 0.48,
  * pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral.
  */
-export function buildNeutralBaseline(
-  samples: KinematicsSnapshot[],
-  subjectHeightCm: number
-): NeutralBaseline {
+export function buildNeutralBaseline(samples, subjectHeightCm) {
   const recent = samples.slice(-15);
   const n = Math.max(1, recent.length);
 
-  const avg = (fn: (s: KinematicsSnapshot) => number) =>
-    recent.reduce((acc, s) => acc + fn(s), 0) / n;
+  const avg = (fn) => recent.reduce((acc, s) => acc + fn(s), 0) / n;
 
-  const circularAvg = (fn: (s: KinematicsSnapshot) => number) => {
+  const circularAvg = (fn) => {
     let sSum = 0;
     let cSum = 0;
     for (const sample of recent) {
@@ -588,9 +504,8 @@ export function buildNeutralBaseline(
   const headToHipPixelHeightAtNeutral = Math.max(1, avg((s) => s.headToHipHeightPx));
   const pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral;
 
-  // Majority vote for facing sign during calibration
   const facingSum = recent.reduce((acc, s) => acc + s.facingSign, 0);
-  const facingSign: 1 | -1 = facingSum >= 0 ? 1 : -1;
+  const facingSign = facingSum >= 0 ? 1 : -1;
 
   const avgXNoseToShoulderPx = avg((s) => s.xNoseToShoulderPx);
 

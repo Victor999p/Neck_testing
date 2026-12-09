@@ -1,21 +1,12 @@
-import {
-  AssessmentTier,
-  BilateralSide,
-  ExerciseModuleConfig,
-  FrameEvaluation,
-  GuardrailViolation,
-  KinematicsSnapshot,
-  NeutralBaseline,
-} from '../../types/assessment';
-import { clamp, normalizeAngle180 } from '../../utils/kinematics';
+import { clamp, normalizeAngle180 } from '../../utils/kinematics.js';
 
-function classifyAxialRotation(deg: number): AssessmentTier {
+function classifyAxialRotation(deg) {
   if (deg >= 75) return 'GREEN';
   if (deg >= 56) return 'YELLOW';
   return 'RED';
 }
 
-export const axialRotationModule: ExerciseModuleConfig = {
+export const axialRotationModule = {
   id: 'axialRotation',
   code: '2.2',
   name: 'Cervical Axial Rotation',
@@ -25,11 +16,11 @@ export const axialRotationModule: ExerciseModuleConfig = {
   bilateral: true,
   unit: 'deg',
   instruction:
-    'Facing the camera squarely at 1.0m–1.5m with shoulders locked forward, smoothly turn your head horizontally to look over your shoulder without side-bending. Capture both Left and Right rotation.',
+    'Facing the camera squarely at 1.0m–1.5m with shoulders locked forward, smoothly turn your head horizontally without side-bending. Capture Left and Right rotation.',
   setupCues: [
-    'Sit or stand 1.0m–1.5m away facing the camera squarely (0° front view, head to hips visible)',
+    'Position 1.0m–1.5m from the camera facing squarely forward (Head-to-Hip in frame)',
     'Keep both shoulders facing straight ahead — do not twist your torso',
-    'Keep your chin level as you rotate smoothly to your comfortable end range',
+    'Keep your chin level as you rotate smoothly to your endpoint',
   ],
   cutoffs: {
     greenMin: 75,
@@ -45,11 +36,7 @@ export const axialRotationModule: ExerciseModuleConfig = {
     minExcursionToLock: 12,
   },
   classifyTier: classifyAxialRotation,
-  evaluate(
-    snapshot: KinematicsSnapshot,
-    baseline: NeutralBaseline,
-    targetSide: BilateralSide = 'LEFT'
-  ): FrameEvaluation {
+  evaluate(snapshot, baseline, targetSide = 'LEFT') {
     // 2D pixel distances d_L, d_R (with smooth far-ear occlusion clamp when visibility < 0.40)
     // score = (d_R - d_L) / (d_R + d_L)
     const scoreEnd = snapshot.axialScore;
@@ -66,13 +53,13 @@ export const axialRotationModule: ExerciseModuleConfig = {
       90
     );
 
-    const detectedDirection: BilateralSide | 'NEUTRAL' =
+    const detectedDirection =
       degLeft > 6 ? 'LEFT' : degRight > 6 ? 'RIGHT' : 'NEUTRAL';
 
     const rotationROM = targetSide === 'LEFT' ? degLeft : degRight;
     const displayValue = Math.max(0, rotationROM);
 
-    const guardrails: GuardrailViolation[] = [];
+    const guardrails = [];
 
     // 1. Torso / Shoulder Twist Guard: shoulder pixel width drop > 15%
     const shoulderWidthRatio =
@@ -151,51 +138,5 @@ export const axialRotationModule: ExerciseModuleConfig = {
         sideBendDeltaDeg: Number(sideBendDelta.toFixed(1)),
       },
     };
-  },
-  redPrescription: {
-    title: 'Atlanto-Axial (C1–C2) & Cervical Rotation Restoration Protocol',
-    clinicalRationale:
-      'Axial rotation below 56° on either side indicates clinically meaningful restriction at the C1–C2 atlanto-axial complex (which accounts for ~50% of cervical rotation) or unilateral rotator myofascial/facet stiffness.',
-    targetStructures: [
-      'Atlanto-axial joint (C1–C2) rotational complex',
-      'Obliquus capitis inferior & suboccipital rotators',
-      'Sternocleidomastoid & splenius capitis',
-    ],
-    citations: [
-      'Satpute et al. (2024) — C1–C2 Self-SNAG rotation mobilization effectiveness',
-      'Quek et al. (2014) — Upper cervical rotation & thoracic mobility interaction',
-      'Severinsson et al. (2012) — Isometric cervical rotation motor control & ROM',
-    ],
-    exercises: [
-      {
-        name: 'C1–C2 Towel-Assisted Cervical Rotation Self-SNAG',
-        dosage: '2 sets × 8 slow reps · 3s end-range hold (restricted side)',
-        focus: 'Targeted pain-free atlanto-axial (C1–C2) horizontal rotation glide',
-        cues: [
-          'Place the edge of a narrow hand towel high behind your upper neck (C1–C2 level, just below the skull base).',
-          'Anchor the downward strap across your chest, and gently guide the upper strap horizontally across your cheekbone to assist smooth head rotation toward the restricted side.',
-          'Hold the pain-free rotational endpoint for 3 seconds, then return to neutral.',
-        ],
-        caution: 'Stop immediately if dizziness, visual disturbance, or sharp neck pain occurs.',
-      },
-      {
-        name: 'Active Seated Cervical Rotation with Horizon Gaze Tracking',
-        dosage: '3 sets × 10 smooth reps per side · 2s hold',
-        focus: 'Restoring pure horizontal cervical rotation without side-bending compensation',
-        cues: [
-          'Sit tall with a light 10% chin tuck and shoulders anchored squarely forward.',
-          'Follow an imaginary level horizontal line across the room as you rotate your head smoothly left and right.',
-        ],
-      },
-      {
-        name: 'Isometric Cervical Rotation Stabilization Holds',
-        dosage: '2 sets × 6 reps · 5s hold per side (25–30% effort)',
-        focus: 'Activating deep cervical rotators and reducing protective muscle guarding',
-        cues: [
-          'Place two fingers gently against your temple/cheekbone and resist gentle horizontal head rotation without letting your head move.',
-          'Keep shoulders dropped and breathe evenly between holds.',
-        ],
-      },
-    ],
   },
 };

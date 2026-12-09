@@ -1,23 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  AssessmentTier,
-  BilateralSide,
-  ExerciseModuleConfig,
-  FrameEvaluation,
-  KinematicsSnapshot,
-  ModuleAssessmentResult,
-  NeutralBaseline,
-  NormalizedLandmark,
-  SOPStage,
-  SideMeasurement,
-  TelemetryDebugState,
-} from '../types/assessment';
-import {
   LandmarkRollingSmoother,
   SMOOTHING_WINDOW_FRAMES,
   buildNeutralBaseline,
   computeKinematicsSnapshot,
-} from '../utils/kinematics';
+} from '../utils/kinematics.js';
 
 const CALIBRATION_DURATION_MS = 3000;
 const AUTO_ALIGN_HOLD_MS = 1000;
@@ -25,44 +12,12 @@ const OUT_OF_FRAME_RECALIBRATE_MS = 2500;
 const SCALE_DRIFT_RECALIBRATE_MS = 2000;
 const FACING_FLIP_RECALIBRATE_MS = 1000;
 
-interface DwellSample {
-  timestampMs: number;
-  value: number;
-}
-
-function worstTier(a?: AssessmentTier, b?: AssessmentTier): AssessmentTier {
-  const rank: Record<AssessmentTier, number> = { RED: 3, YELLOW: 2, GREEN: 1 };
+function worstTier(a, b) {
+  const rank = { RED: 3, YELLOW: 2, GREEN: 1 };
   if (!a && !b) return 'GREEN';
-  if (!a) return b!;
+  if (!a) return b;
   if (!b) return a;
   return rank[a] >= rank[b] ? a : b;
-}
-
-export interface UseAssessmentEngineOptions {
-  moduleConfig: ExerciseModuleConfig;
-  subjectHeightCm: number;
-  autoAdvanceAlignment?: boolean;
-  onModuleComplete?: (result: ModuleAssessmentResult) => void;
-}
-
-export interface AssessmentEngineState {
-  stage: SOPStage;
-  activeSide: BilateralSide;
-  calibrationProgress: number; // 0..1
-  calibrationRemainingSec: number;
-  alignmentHoldProgress: number; // 0..1
-  dwellProgress: number; // 0..1
-  baseline: NeutralBaseline | null;
-  latestSnapshot: KinematicsSnapshot | null;
-  latestEvaluation: FrameEvaluation | null;
-  bilateralProgress: {
-    LEFT?: SideMeasurement;
-    RIGHT?: SideMeasurement;
-  };
-  lockedResult: ModuleAssessmentResult | null;
-  telemetry: TelemetryDebugState | null;
-  statusBanner: string | null;
-  autoRecalibrationNotice: string | null;
 }
 
 export function useAssessmentEngine({
@@ -70,49 +25,43 @@ export function useAssessmentEngine({
   subjectHeightCm,
   autoAdvanceAlignment = true,
   onModuleComplete,
-}: UseAssessmentEngineOptions) {
-  const [stage, setStage] = useState<SOPStage>('IDLE_ALIGNMENT');
-  const [activeSide, setActiveSide] = useState<BilateralSide>('LEFT');
+}) {
+  const [stage, setStage] = useState('IDLE_ALIGNMENT');
+  const [activeSide, setActiveSide] = useState('LEFT');
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationRemainingSec, setCalibrationRemainingSec] = useState(3.0);
   const [alignmentHoldProgress, setAlignmentHoldProgress] = useState(0);
   const [dwellProgress, setDwellProgress] = useState(0);
-  const [baseline, setBaseline] = useState<NeutralBaseline | null>(null);
-  const [latestSnapshot, setLatestSnapshot] = useState<KinematicsSnapshot | null>(null);
-  const [latestEvaluation, setLatestEvaluation] = useState<FrameEvaluation | null>(null);
-  const [bilateralProgress, setBilateralProgress] = useState<{
-    LEFT?: SideMeasurement;
-    RIGHT?: SideMeasurement;
-  }>({});
-  const [lockedResult, setLockedResult] = useState<ModuleAssessmentResult | null>(null);
-  const [telemetry, setTelemetry] = useState<TelemetryDebugState | null>(null);
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [autoRecalibrationNotice, setAutoRecalibrationNotice] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState(null);
+  const [latestSnapshot, setLatestSnapshot] = useState(null);
+  const [latestEvaluation, setLatestEvaluation] = useState(null);
+  const [bilateralProgress, setBilateralProgress] = useState({});
+  const [lockedResult, setLockedResult] = useState(null);
+  const [telemetry, setTelemetry] = useState(null);
+  const [statusBanner, setStatusBanner] = useState(null);
+  const [autoRecalibrationNotice, setAutoRecalibrationNotice] = useState(null);
 
-  // Refs for synchronous frame processing without React stale closures
-  const stageRef = useRef<SOPStage>('IDLE_ALIGNMENT');
-  const activeSideRef = useRef<BilateralSide>('LEFT');
-  const baselineRef = useRef<NeutralBaseline | null>(null);
-  const bilateralRef = useRef<{ LEFT?: SideMeasurement; RIGHT?: SideMeasurement }>({});
-  const smootherRef = useRef<LandmarkRollingSmoother>(
-    new LandmarkRollingSmoother(SMOOTHING_WINDOW_FRAMES)
-  );
-  const calibrationStartRef = useRef<number | null>(null);
-  const calibrationSamplesRef = useRef<KinematicsSnapshot[]>([]);
-  const alignStartRef = useRef<number | null>(null);
-  const dwellWindowRef = useRef<DwellSample[]>([]);
-  const prevMetricRef = useRef<{ value: number; timestampMs: number } | null>(null);
-  const outOfFrameStartRef = useRef<number | null>(null);
-  const scaleDriftStartRef = useRef<number | null>(null);
-  const facingFlipStartRef = useRef<number | null>(null);
-  const awaitingReturnToNeutralRef = useRef<boolean>(false);
+  const stageRef = useRef('IDLE_ALIGNMENT');
+  const activeSideRef = useRef('LEFT');
+  const baselineRef = useRef(null);
+  const bilateralRef = useRef({});
+  const smootherRef = useRef(new LandmarkRollingSmoother(SMOOTHING_WINDOW_FRAMES));
+  const calibrationStartRef = useRef(null);
+  const calibrationSamplesRef = useRef([]);
+  const alignStartRef = useRef(null);
+  const dwellWindowRef = useRef([]);
+  const prevMetricRef = useRef(null);
+  const outOfFrameStartRef = useRef(null);
+  const scaleDriftStartRef = useRef(null);
+  const facingFlipStartRef = useRef(null);
+  const awaitingReturnToNeutralRef = useRef(false);
 
   const onModuleCompleteRef = useRef(onModuleComplete);
   useEffect(() => {
     onModuleCompleteRef.current = onModuleComplete;
   }, [onModuleComplete]);
 
-  const resetAll = useCallback((notice?: string) => {
+  const resetAll = useCallback((notice) => {
     smootherRef.current.reset();
     stageRef.current = 'IDLE_ALIGNMENT';
     activeSideRef.current = 'LEFT';
@@ -142,7 +91,6 @@ export function useAssessmentEngine({
     setAutoRecalibrationNotice(notice ?? null);
   }, []);
 
-  // Reset engine whenever the selected independent exercise module changes
   useEffect(() => {
     resetAll();
   }, [moduleConfig.id, resetAll]);
@@ -163,22 +111,25 @@ export function useAssessmentEngine({
     setCalibrationRemainingSec(3.0);
     setDwellProgress(0);
     setAutoRecalibrationNotice(null);
-    setStatusBanner('Hold relaxed, neutral upright posture for 3 seconds…');
+    setStatusBanner('Hold neutral upright posture for 3 seconds…');
   }, []);
 
-  const selectBilateralSide = useCallback((side: BilateralSide) => {
-    if (!moduleConfig.bilateral) return;
-    activeSideRef.current = side;
-    dwellWindowRef.current = [];
-    awaitingReturnToNeutralRef.current = false;
-    setActiveSide(side);
-    setDwellProgress(0);
-    if (stageRef.current === 'ENDPOINT_LOCKED' && baselineRef.current) {
-      stageRef.current = 'ACTIVE_EXECUTION';
-      setStage('ACTIVE_EXECUTION');
-      setLockedResult(null);
-    }
-  }, [moduleConfig.bilateral]);
+  const selectBilateralSide = useCallback(
+    (side) => {
+      if (!moduleConfig.bilateral) return;
+      activeSideRef.current = side;
+      dwellWindowRef.current = [];
+      awaitingReturnToNeutralRef.current = false;
+      setActiveSide(side);
+      setDwellProgress(0);
+      if (stageRef.current === 'ENDPOINT_LOCKED' && baselineRef.current) {
+        stageRef.current = 'ACTIVE_EXECUTION';
+        setStage('ACTIVE_EXECUTION');
+        setLockedResult(null);
+      }
+    },
+    [moduleConfig.bilateral]
+  );
 
   const retestWithSameBaseline = useCallback(() => {
     if (!baselineRef.current) {
@@ -200,15 +151,7 @@ export function useAssessmentEngine({
   }, [resetAll]);
 
   const processFrame = useCallback(
-    (
-      rawLandmarks: NormalizedLandmark[],
-      videoWidth: number,
-      videoHeight: number,
-      timestampMs: number,
-      fps: number,
-      inferenceMs: number
-    ) => {
-      // Handle missing pose
+    (rawLandmarks, videoWidth, videoHeight, timestampMs, fps, inferenceMs) => {
       if (!rawLandmarks || rawLandmarks.length < 33) {
         if (stageRef.current === 'ACTIVE_EXECUTION') {
           if (outOfFrameStartRef.current === null) {
@@ -234,12 +177,11 @@ export function useAssessmentEngine({
 
       const currentStage = stageRef.current;
 
-      // Base telemetry shell
       let primaryMetric = 0;
       let velocityPerSec = 0;
       let dwellVar = 0;
       let dwellProg = 0;
-      let evaluation: FrameEvaluation | null = null;
+      let evaluation = null;
 
       // STEP 1: IDLE_ALIGNMENT
       if (currentStage === 'IDLE_ALIGNMENT') {
@@ -248,9 +190,8 @@ export function useAssessmentEngine({
             alignStartRef.current = timestampMs;
           }
           const heldMs = timestampMs - alignStartRef.current;
-          const prog = Math.min(1, heldMs / AUTO_ALIGN_HOLD_MS);
-          setAlignmentHoldProgress(prog);
-          setStatusBanner('Alignment verified — preparing neutral calibration…');
+          setAlignmentHoldProgress(Math.min(1, heldMs / AUTO_ALIGN_HOLD_MS));
+          setStatusBanner('Head-to-Hip alignment verified — starting neutral calibration…');
 
           if (autoAdvanceAlignment && heldMs >= AUTO_ALIGN_HOLD_MS) {
             stageRef.current = 'CALIBRATING_NEUTRAL';
@@ -260,19 +201,18 @@ export function useAssessmentEngine({
             setCalibrationProgress(0);
             setCalibrationRemainingSec(3.0);
             setAutoRecalibrationNotice(null);
-            setStatusBanner('Hold still in neutral upright posture (3.0s)…');
+            setStatusBanner('Hold neutral upright posture (3.0s)…');
           }
         } else {
           alignStartRef.current = null;
           setAlignmentHoldProgress(0);
-          setStatusBanner(snapshot.framing.issues[0] ?? 'Align your full body in frame');
+          setStatusBanner(snapshot.framing.issues[0] ?? 'Align Head-to-Hip in frame');
         }
       }
 
-      // STEP 2: CALIBRATING_NEUTRAL (3-second neutral rolling baseline capture)
+      // STEP 2: CALIBRATING_NEUTRAL (3-second baseline capture)
       else if (currentStage === 'CALIBRATING_NEUTRAL') {
         if (!snapshot.framing.ready) {
-          // Restart 3s calibration window if alignment breaks
           calibrationStartRef.current = null;
           calibrationSamplesRef.current = [];
           setCalibrationProgress(0);
@@ -285,7 +225,6 @@ export function useAssessmentEngine({
             calibrationStartRef.current = timestampMs;
           }
           calibrationSamplesRef.current.push(snapshot);
-          // Keep last 45 frames (~1.5s) and compute neutral from final 15-frame rolling window
           if (calibrationSamplesRef.current.length > 45) {
             calibrationSamplesRef.current.shift();
           }
@@ -329,7 +268,7 @@ export function useAssessmentEngine({
       else if (currentStage === 'ACTIVE_EXECUTION' && baselineRef.current) {
         const currentBaseline = baselineRef.current;
 
-        // Auto-recalibration trigger 1: Lost Head-to-Hip framing persistently (> 2.5s)
+        // Auto-recalibration 1: Head-to-Hip visibility lost (> 2.5s)
         if (!snapshot.framing.headToHipVisible || !snapshot.framing.bilateralMidpointsValid) {
           if (outOfFrameStartRef.current === null) {
             outOfFrameStartRef.current = timestampMs;
@@ -341,7 +280,7 @@ export function useAssessmentEngine({
           outOfFrameStartRef.current = null;
         }
 
-        // Auto-recalibration trigger 2: Extreme persistent scale drift (> 25% for > 2s)
+        // Auto-recalibration 2: Persistent extreme scale drift (> 25% for > 2s)
         const scaleShift =
           Math.abs(snapshot.trunkLengthPx - currentBaseline.trunkLengthNeutralPx) /
           currentBaseline.trunkLengthNeutralPx;
@@ -358,7 +297,7 @@ export function useAssessmentEngine({
           scaleDriftStartRef.current = null;
         }
 
-        // Auto-recalibration trigger 3: Side-view facing direction flip (> 1s)
+        // Auto-recalibration 3: Side-view facing direction flip (> 1s)
         if (
           moduleConfig.viewMode === 'SIDE_VIEW' &&
           snapshot.facingSign !== currentBaseline.facingSign
@@ -382,7 +321,6 @@ export function useAssessmentEngine({
         setLatestEvaluation(evalResult);
         primaryMetric = evalResult.displayValue;
 
-        // Compute instantaneous velocity
         if (prevMetricRef.current) {
           const dtSec = Math.max(
             0.008,
@@ -396,7 +334,6 @@ export function useAssessmentEngine({
           timestampMs,
         };
 
-        // For bilateral tests, wait for subject to briefly pass back near neutral before capturing second side
         if (awaitingReturnToNeutralRef.current) {
           if (evalResult.displayValue < moduleConfig.dwellConfig.minExcursionToLock * 0.65) {
             awaitingReturnToNeutralRef.current = false;
@@ -419,7 +356,6 @@ export function useAssessmentEngine({
           const excursionOk = evalResult.displayValue >= minExcursionToLock;
 
           if (!evalResult.isValidFrame) {
-            // Active guardrail violation pauses/resets endpoint dwell lock
             dwellWindowRef.current = [];
             dwellProg = 0;
             setDwellProgress(0);
@@ -428,7 +364,7 @@ export function useAssessmentEngine({
             dwellWindowRef.current = [];
             dwellProg = 0;
             setDwellProgress(0);
-            setStatusBanner('Move slowly and smoothly — velocity exceeded 120°/s');
+            setStatusBanner('Move smoothly — angular velocity exceeded 120°/s');
           } else if (!excursionOk) {
             dwellWindowRef.current = [];
             dwellProg = 0;
@@ -439,16 +375,13 @@ export function useAssessmentEngine({
                 : `Move smoothly into ${moduleConfig.shortName} and hold your endpoint`
             );
           } else {
-            // Accumulate dwell samples
             const window = dwellWindowRef.current;
             window.push({ timestampMs, value: evalResult.displayValue });
 
-            // Trim samples older than durationMs
             while (window.length > 0 && timestampMs - window[0].timestampMs > durationMs + 150) {
               window.shift();
             }
 
-            // Compute variance (range = max - min) across current dwell window
             let minV = Infinity;
             let maxV = -Infinity;
             let sumV = 0;
@@ -461,11 +394,10 @@ export function useAssessmentEngine({
             dwellVar = window.length >= 2 ? maxV - minV : 0;
 
             if (dwellVar > maxVariance) {
-              // Keep only most recent sample to restart steady hold smoothly
               dwellWindowRef.current = [window[window.length - 1]];
               dwellProg = 0;
               setDwellProgress(0);
-              setStatusBanner('Hold your endpoint steadily without bobbing…');
+              setStatusBanner('Hold your endpoint steadily without drift…');
             } else {
               const spanMs =
                 window.length >= 2
@@ -499,7 +431,7 @@ export function useAssessmentEngine({
                   dwellWindowRef.current = [];
                   setDwellProgress(0);
 
-                  const otherSide: BilateralSide = side === 'LEFT' ? 'RIGHT' : 'LEFT';
+                  const otherSide = side === 'LEFT' ? 'RIGHT' : 'LEFT';
                   if (!updatedBilateral[otherSide]) {
                     activeSideRef.current = otherSide;
                     awaitingReturnToNeutralRef.current = true;
@@ -508,15 +440,15 @@ export function useAssessmentEngine({
                       `${side} locked (${lockedMean}°). Return to neutral, then perform ${otherSide}.`
                     );
                   } else {
-                    const leftVal = updatedBilateral.LEFT!.value;
-                    const rightVal = updatedBilateral.RIGHT!.value;
-                    const result: ModuleAssessmentResult = {
+                    const leftVal = updatedBilateral.LEFT.value;
+                    const rightVal = updatedBilateral.RIGHT.value;
+                    const result = {
                       exerciseId: moduleConfig.id,
                       completedAt: Date.now(),
                       unit: moduleConfig.unit,
                       overallTier: worstTier(
-                        updatedBilateral.LEFT!.tier,
-                        updatedBilateral.RIGHT!.tier
+                        updatedBilateral.LEFT.tier,
+                        updatedBilateral.RIGHT.tier
                       ),
                       bilateralValues: updatedBilateral,
                       peakValue: Math.min(leftVal, rightVal),
@@ -525,11 +457,11 @@ export function useAssessmentEngine({
                     stageRef.current = 'ENDPOINT_LOCKED';
                     setStage('ENDPOINT_LOCKED');
                     setLockedResult(result);
-                    setStatusBanner('Bilateral assessment locked.');
+                    setStatusBanner('Bilateral ROM assessment locked.');
                     onModuleCompleteRef.current?.(result);
                   }
                 } else {
-                  const result: ModuleAssessmentResult = {
+                  const result = {
                     exerciseId: moduleConfig.id,
                     completedAt: Date.now(),
                     unit: moduleConfig.unit,
@@ -542,7 +474,7 @@ export function useAssessmentEngine({
                   setStage('ENDPOINT_LOCKED');
                   setLockedResult(result);
                   setDwellProgress(1);
-                  setStatusBanner('Endpoint locked & classified.');
+                  setStatusBanner('Endpoint locked & scored.');
                   onModuleCompleteRef.current?.(result);
                 }
               }
@@ -551,7 +483,7 @@ export function useAssessmentEngine({
         }
       }
 
-      // STEP 4: ENDPOINT_LOCKED — still update live skeleton telemetry gently without overwriting result
+      // STEP 4: ENDPOINT_LOCKED
       else if (currentStage === 'ENDPOINT_LOCKED' && baselineRef.current) {
         const evalResult = moduleConfig.evaluate(
           snapshot,
@@ -600,25 +532,23 @@ export function useAssessmentEngine({
     [moduleConfig, subjectHeightCm, autoAdvanceAlignment, resetAll]
   );
 
-  const engineState: AssessmentEngineState = {
-    stage,
-    activeSide,
-    calibrationProgress,
-    calibrationRemainingSec,
-    alignmentHoldProgress,
-    dwellProgress,
-    baseline,
-    latestSnapshot,
-    latestEvaluation,
-    bilateralProgress,
-    lockedResult,
-    telemetry,
-    statusBanner,
-    autoRecalibrationNotice,
-  };
-
   return {
-    state: engineState,
+    state: {
+      stage,
+      activeSide,
+      calibrationProgress,
+      calibrationRemainingSec,
+      alignmentHoldProgress,
+      dwellProgress,
+      baseline,
+      latestSnapshot,
+      latestEvaluation,
+      bilateralProgress,
+      lockedResult,
+      telemetry,
+      statusBanner,
+      autoRecalibrationNotice,
+    },
     processFrame,
     startCalibration,
     resetAll,

@@ -1,17 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { ExerciseId, ModuleAssessmentResult } from './types/assessment';
-import { EXERCISE_MAP } from './modules/exercises';
-import { ExerciseSelectorDashboard } from './components/ExerciseSelectorDashboard';
-import { ModuleWorkspace } from './components/ModuleWorkspace';
+import { EXERCISE_MAP } from './modules/exercises/index.js';
+import { ExerciseSelectorDashboard } from './components/ExerciseSelectorDashboard.jsx';
+import { ModuleWorkspace } from './components/ModuleWorkspace.jsx';
 
-export const App: React.FC = () => {
-  const [selectedExerciseId, setSelectedExerciseId] = useState<ExerciseId | null>(null);
-  const [subjectHeightCm, setSubjectHeightCm] = useState<number>(170);
-  const [results, setResults] = useState<
-    Partial<Record<ExerciseId, ModuleAssessmentResult>>
-  >({});
+export function App() {
+  const [selectedExerciseId, setSelectedExerciseId] = useState(null);
+  const [subjectHeightCm, setSubjectHeightCm] = useState(170);
+  const [results, setResults] = useState({});
 
-  const handleModuleComplete = useCallback((result: ModuleAssessmentResult) => {
+  const handleModuleComplete = useCallback((result) => {
     setResults((prev) => ({
       ...prev,
       [result.exerciseId]: result,
@@ -43,6 +40,6 @@ export const App: React.FC = () => {
       )}
     </div>
   );
-};
+}
 
 export default App;

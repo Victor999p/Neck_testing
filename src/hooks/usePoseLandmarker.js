@@ -1,52 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import { NormalizedLandmark } from '../types/assessment';
 
 const WASM_BASE_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22-rc.20250304/wasm';
 const POSE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
-export type ModelStatus = 'idle' | 'loading' | 'ready' | 'error';
-export type CameraStatus = 'idle' | 'starting' | 'active' | 'denied' | 'error';
-
-export interface PoseDetectionFrame {
-  landmarks: NormalizedLandmark[];
-  timestampMs: number;
-  videoWidth: number;
-  videoHeight: number;
-  inferenceMs: number;
-  fps: number;
-}
-
-export interface UsePoseLandmarkerOptions {
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  enabled: boolean;
-  onFrame: (frame: PoseDetectionFrame) => void;
-}
-
 export function usePoseLandmarker({
   videoRef,
   enabled,
+  idlePaused = false,
+  tabHidden = false,
   onFrame,
-}: UsePoseLandmarkerOptions) {
-  const [modelStatus, setModelStatus] = useState<ModelStatus>('idle');
-  const [cameraStatus, setCameraStatus] = useState<CameraStatus>('idle');
-  const [delegate, setDelegate] = useState<'GPU' | 'CPU'>('GPU');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+}) {
+  const [modelStatus, setModelStatus] = useState('idle');
+  const [cameraStatus, setCameraStatus] = useState('idle');
+  const [delegate, setDelegate] = useState('GPU');
+  const [errorMessage, setErrorMessage] = useState(null);
 
-  const landmarkerRef = useRef<PoseLandmarker | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const lastVideoTimeRef = useRef<number>(-1);
+  const landmarkerRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+  const lastVideoTimeRef = useRef(-1);
   const onFrameRef = useRef(onFrame);
-  const fpsTimestampsRef = useRef<number[]>([]);
+  const fpsTimestampsRef = useRef([]);
 
   useEffect(() => {
     onFrameRef.current = onFrame;
   }, [onFrame]);
 
-  // Initialize PoseLandmarker once when enabled
+  // Initialize MediaPipe PoseLandmarker once when webcam mode is enabled
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
@@ -62,7 +45,7 @@ export function usePoseLandmarker({
 
       try {
         const vision = await FilesetResolver.forVisionTasks(WASM_BASE_URL);
-        let landmarker: PoseLandmarker;
+        let landmarker;
         try {
           landmarker = await PoseLandmarker.createFromOptions(vision, {
             baseOptions: {
@@ -77,7 +60,6 @@ export function usePoseLandmarker({
           });
           if (!cancelled) setDelegate('GPU');
         } catch {
-          // Automatic fallback to CPU WASM if GPU delegate unavailable
           landmarker = await PoseLandmarker.createFromOptions(vision, {
             baseOptions: {
               modelAssetPath: POSE_MODEL_URL,
@@ -117,14 +99,40 @@ export function usePoseLandmarker({
     };
   }, [enabled]);
 
-  // Start / stop webcam stream at 1280x720 / 30fps
+  /**
+   * Explicitly stops every active MediaStreamTrack so the physical webcam LED
+   * powers off and cancels any active requestAnimationFrame loop.
+   */
+  const stopCamera = useCallback((nextStatus = 'idle') => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    lastVideoTimeRef.current = -1;
+    fpsTimestampsRef.current = [];
+    setCameraStatus(nextStatus);
+  }, [videoRef]);
+
   const startCamera = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraStatus('error');
       setErrorMessage(
-        'Webcam API unavailable in this browser context. You can enable Demo Simulator Mode to test all modules.'
+        'Webcam API unavailable in this browser context. Toggle Demo Simulator Mode to test all modules.'
       );
       return;
+    }
+
+    // Ensure any previous stream is released before requesting a new one
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
     }
 
     setCameraStatus('starting');
@@ -163,35 +171,35 @@ export function usePoseLandmarker({
     }
   }, [videoRef]);
 
-  const stopCamera = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setCameraStatus('idle');
-  }, [videoRef]);
-
+  // Hardware stream lifecycle: stops all tracks immediately when disabled or idlePaused
   useEffect(() => {
     if (!enabled) {
-      stopCamera();
+      stopCamera('idle');
+      return;
+    }
+    if (idlePaused) {
+      stopCamera('idle_paused');
       return;
     }
     startCamera();
     return () => {
-      stopCamera();
+      stopCamera('idle');
     };
-  }, [enabled, startCamera, stopCamera]);
+  }, [enabled, idlePaused, startCamera, stopCamera]);
 
-  // Inference loop
+  // Inference rAF lifecycle: pauses automatically when idlePaused OR tabHidden === true
   useEffect(() => {
-    if (!enabled || modelStatus !== 'ready' || cameraStatus !== 'active') {
+    if (
+      !enabled ||
+      idlePaused ||
+      tabHidden ||
+      modelStatus !== 'ready' ||
+      cameraStatus !== 'active'
+    ) {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
       return;
     }
 
@@ -206,6 +214,7 @@ export function usePoseLandmarker({
       if (
         video &&
         landmarker &&
+        !document.hidden &&
         video.readyState >= 2 &&
         video.videoWidth > 0 &&
         video.videoHeight > 0
@@ -216,7 +225,6 @@ export function usePoseLandmarker({
           const result = landmarker.detectForVideo(video, now);
           const inferenceMs = performance.now() - now;
 
-          // Compute rolling 1s FPS
           const stamps = fpsTimestampsRef.current;
           stamps.push(now);
           while (stamps.length > 0 && now - stamps[0] > 1000) {
@@ -248,17 +256,17 @@ export function usePoseLandmarker({
         rafRef.current = null;
       }
     };
-  }, [enabled, modelStatus, cameraStatus, videoRef]);
+  }, [enabled, idlePaused, tabHidden, modelStatus, cameraStatus, videoRef]);
 
-  // Dispose landmarker on unmount
   useEffect(() => {
     return () => {
+      stopCamera('idle');
       if (landmarkerRef.current) {
         landmarkerRef.current.close();
         landmarkerRef.current = null;
       }
     };
-  }, []);
+  }, [stopCamera]);
 
   return {
     modelStatus,
@@ -266,5 +274,6 @@ export function usePoseLandmarker({
     delegate,
     errorMessage,
     retryCamera: startCamera,
+    stopCamera,
   };
 }

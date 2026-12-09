@@ -1,22 +1,16 @@
 import React from 'react';
 import { ChevronDown, ChevronUp, Terminal } from 'lucide-react';
-import { TelemetryDebugState } from '../types/assessment';
 
-interface DebugTelemetryPanelProps {
-  open: boolean;
-  onToggle: () => void;
-  telemetry: TelemetryDebugState | null;
-  delegate: 'GPU' | 'CPU';
-  simulationEnabled: boolean;
-}
-
-export const DebugTelemetryPanel: React.FC<DebugTelemetryPanelProps> = ({
+export function DebugTelemetryPanel({
   open,
   onToggle,
   telemetry,
   delegate,
   simulationEnabled,
-}) => {
+  idlePaused = false,
+  tabHidden = false,
+  idleRemainingSec = 180,
+}) {
   return (
     <div className="telemetry-panel">
       <button
@@ -27,7 +21,7 @@ export const DebugTelemetryPanel: React.FC<DebugTelemetryPanelProps> = ({
       >
         <div className="telemetry-panel__toggle-left">
           <Terminal size={15} className="text-sky" />
-          <span>Biomechanical Debug Telemetry</span>
+          <span>Kinematic Debug Telemetry</span>
           {telemetry && (
             <span className="telemetry-pill">
               {telemetry.fps} FPS · {telemetry.inferenceMs} ms ·{' '}
@@ -84,6 +78,16 @@ export const DebugTelemetryPanel: React.FC<DebugTelemetryPanelProps> = ({
                       {telemetry.usedHipFallback ? 'Y' : 'N'} · Eye:
                       {telemetry.usedEyeFallbackForHead ? 'Y' : 'N'} · Occ:
                       {telemetry.farEarOcclusionClamped ? 'Y' : 'N'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Camera Lifecycle</dt>
+                    <dd>
+                      {idlePaused
+                        ? 'IDLE STOPPED'
+                        : tabHidden
+                        ? 'TAB PAUSED'
+                        : `ACTIVE (${idleRemainingSec}s)`}
                     </dd>
                   </div>
                 </dl>
@@ -152,4 +156,4 @@ export const DebugTelemetryPanel: React.FC<DebugTelemetryPanelProps> = ({
       )}
     </div>
   );
-};
+}
