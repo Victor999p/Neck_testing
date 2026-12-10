@@ -20,8 +20,10 @@ This document compares **Before vs. After** across resource lifecycle management
 | Capability | Before | After |
 | :--- | :--- | :--- |
 | **Aspect-Ratio Denormalization** | Normalized `[0.0, 1.0]` coordinates distort angles and distances in 16:9 (`1280×720`) frames | All 33 MediaPipe Pose landmarks are scaled by `videoWidth` and `videoHeight` (`x_px = x * videoWidth`, `y_px = y * videoHeight`) in `denormalizeLandmarks()` before every angular or Euclidean computation |
-| **Facing Sign (`facingSign`)** | Orientation-dependent sagittal angle signs flipped between left-facing and right-facing profiles | `facingSign = +1` when `x_nose[0] >= x_ear_near` (facing right) and `-1` when `x_nose[0] < x_ear_near` (facing left), guaranteeing consistent positive excursion values regardless of profile orientation |
-| **Temporal Smoothing** | Raw per-frame jitter | 12-frame `LandmarkRollingSmoother` plus 10–15 frame circular/scalar averaging in `buildNeutralBaseline()` |
+| **Facing Sign (`facingSign`)** | Orientation-dependent sagittal angle signs flipped between left-facing and right-facing profiles | `isLeftFacing = nose.x < nearEar.x`; `facingSign = isLeftFacing ? -1 : 1`, guaranteeing positive flexion and negative extension gravity angles regardless of profile side |
+| **Temporal Smoothing** | 12-frame buffer with higher phase lag during rapid head turns | Low-latency `5`-frame `SMOOTHING_WINDOW_FRAMES` and tuned `LandmarkOneEuroFilter` (`minCutoff = 1.5`, `beta = 0.015`) filtering denormalized `(x, y)` coordinates prior to `atan2`, paired with 20–30 frame baseline averaging (`theta0Deg`) in `buildNeutralBaseline()` |
+| **Visual Mirroring vs. Math** | Coupling selfie mirroring to landmark coordinates risks inverting flexion/extension or swapping Left/Right rotation | CSS-only `transform: scaleX(-1)` applied to `<video>` and `<canvas>` during live webcam mode (with locally counter-flipped canvas labels); all kinematics (`facingSign`, `LEFT_EAR [7]` vs `RIGHT_EAR [8]`) operate strictly on unmirrored raw `videoWidth`/`videoHeight` coordinates |
+| **MediaPipe Model & Thresholds** | `0.5` detection/presence/tracking confidence thresholds | `pose_landmarker_full` with `minPoseDetectionConfidence: 0.6`, `minPosePresenceConfidence: 0.6`, and `minTrackingConfidence: 0.6` |
 
 ---
 
@@ -31,9 +33,9 @@ This document compares **Before vs. After** across resource lifecycle management
 | :--- | :--- | :--- |
 | **Framing Requirement** | Required head (`0`) through ankles (`27`/`28`) visible (~2.5m–3.5m standing only) | Requires **Head-to-Hip** visibility (top of head/ears down to hips `23`/`24`, `headToHipHeightPx > 0.25 * videoHeight`), supporting seated or standing assessments at `1.0m – 1.5m` |
 | **Tier-1 Primary Gate** | Near-side ear `visibility > 0.60` only | **Near-side ear (`7`/`8`) AND near-side hip (`23`/`24`) both require `visibility > 0.60`** in side view |
-| **Tier-2 Bilateral Midpoints & Fallback** | Bilateral midpoint averaging | `ShoulderMid = (P[11] + P[12]) / 2` and `HipMid = (P[23] + P[24]) / 2` when bilateral `visibility > 0.50`; automatic fallback to single near-side shoulder (`11`/`12`) or hip (`23`/`24`) when far-side visibility drops below `0.50` |
+| **Tier-2 Midpoints & Unilateral Side Profile** | Bilateral midpoint averaging corrupted by occluded far-side jitter in `90°` side view | **`90°` Side Profile:** Strictly unilateral near-side landmarks (`nearEar` `7`/`8`, `nearShoulder` `11`/`12`, `nearHip` `23`/`24`, no midpoints). **`0°` Front View:** Bilateral `ShoulderMid` and `HipMid` (`> 0.50`) with near-side fallback |
 | **Front-View Cranial Fallback** | Ears (`7`, `8`) | Automatic fallback to eyes (`2`, `5`) if either ear visibility drops below `0.60` |
-| **Pixel-to-CM Scale (`pxToCm`)** | `subjectHeightCm / fullBodyPixelHeightAtNeutral` | **`upperBodyCm = subjectHeightCm * 0.48`** (default `170 cm` → `81.6 cm`); **`pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral`** (vertical pixel span from ear/eye level to `HipMid` at neutral) |
+| **Pixel-to-CM Scale (`pxToCm`)** | `subjectHeightCm / fullBodyPixelHeightAtNeutral` | **`upperBodyCm = subjectHeightCm * 0.48`** (default `170 cm` → `81.6 cm`); **`pxToCm = upperBodyCm / headToHipPixelHeightAtNeutral`** (`\|y_nearHip - y_nearEar\|` in side view) |
 
 ---
 
@@ -41,9 +43,12 @@ This document compares **Before vs. After** across resource lifecycle management
 
 | Code | Module File | View | Kinematic Equation | Green | Yellow | Red |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1.1** | `flexion.js` | Side (`90°`) | `relativeAngle = normalizeAngle180(neckAngle - trunkAngle)`; `flexionROM = facingSign * (relativeAngle_endpoint - relativeAngle_neutral)` | `≥ 60°` | `45° – < 60°` | `< 45°` |
-| **1.2** | `extension.js` | Side (`90°`) | `extensionROM = facingSign * (relativeAngle_neutral - relativeAngle_endpoint)` | `≥ 60°` | `45° – < 60°` | `< 45°` |
-| **1.3** | `protractionRetraction.js` | Side (`90°`, Two-Phase) | `X_cm = facingSign * (x_nose[0] - x_shoulder_near) * videoWidth * pxToCm`; **Protraction:** `X_protraction - X_neutral`; **Retraction:** `X_neutral - X_retraction` | **P:** `> 7.0 cm` · **R:** `≥ 4.5 cm` | **P:** `6.0–7.0 cm` · **R:** `3.0–<4.5 cm` | **P:** `< 6.0 cm` · **R:** `< 3.0 cm` |
+| **1.1** | `flexion.js` | Side (`90°`) | `rawAngle = atan2(sign * dx, -dy) * 180 / Math.PI` (`nearShoulder -> nearEar` vs vertical `(0, -1)`); `deltaAngle = rawAngle - theta0Deg` (`+°`) | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.2** | `extension.js` | Side (`90°`) | `deltaAngle = rawAngle - theta0Deg` (`-°`); `extensionROM = -deltaAngle` | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.3** | `protractionRetraction.js` | Side (`90°`, Two-Phase) | `X_cm = facingSign * (x_nose[0] - x_nearShoulder) * videoWidth * pxToCm` (plus `nearEar` secondary tracking); **Protraction:** `X_protraction - X_neutral`; **Retraction:** `X_neutral - X_retraction` | **P:** `> 7.0 cm` · **R:** `≥ 4.5 cm` | **P:** `6.0–7.0 cm` · **R:** `3.0–<4.5 cm` | **P:** `< 6.0 cm` · **R:** `< 3.0 cm` |
+| **1.4** | `flexionNE.js` (`flexion_NE`) | Side (`90°`) | Raw px `NE1 = nearEar_neutral - nose_neutral`, `NE2 = nearEar_live - nose_live`; `angleDeg = acos(clamp(dot(NE1, NE2) / (\|NE1\|\|NE2\|), -1, 1))`; clamped to `0°` if `facingSign * cross(NE1, NE2) < 0` | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.5** | `flexionEP.js` (`flexion_EP`) | Side (`90°`) | Bottom-origin px (`y = (1 - lm.y) * videoHeight`): `EP1 = [0, y]`, `EP2 = [x1 - x, y1]`; `angleDeg = acos(clamp(dot(EP1, EP2) / (\|EP1\|\|EP2\|), -1, 1))`; clamped to `0°` if `(x1 - x) * facingSign < 0` | `≥ 60°` | `45° – < 60°` | `< 45°` |
+| **1.6** | `extensionNE.js` (`extension_NE`) | Side (`90°`) | Raw px `NE1 = nearEar_neutral - nose_neutral`, `NE2 = nearEar_live - nose_live`; `extensionDeg = acos(clamp(dot(NE1, NE2) / (\|NE1\|\|NE2\|), -1, 1))`; clamped to `0°` unless `crossZ * facingSign < 0` (upward extension in screen Y-down coordinates) | `≥ 60°` | `45° – < 60°` | `< 45°` |
 | **2.1** | `sideFlexion.js` | Front (`0°`, L & R) | `v_head = earR - earL` (eye `2`/`5` fallback `< 0.60`); `v_shoulder = shR - shL`; `signedDelta = atan2(cross(v_shoulder, v_head), dot(v_shoulder, v_head)) - neutral`; clamped `[0°, 90°]` | `≥ 45°` | `30° – < 45°` | `< 30°` |
 | **2.2** | `axialRotation.js` | Front (`0°`, L & R) | 2D pixel distances `d_L`, `d_R` (smooth far-ear occlusion clamp when `visibility < 0.40`); `score = (d_R - d_L) / (d_R + d_L)`; `degLeft = clamp(90 * (score_end - score_neutral) / (1 - score_neutral), 0, 90)`; `degRight = clamp(90 * (score_neutral - score_end) / (1 + score_neutral), 0, 90)` | `≥ 75°` | `56° – < 75°` | `< 56°` |
 
@@ -64,6 +69,14 @@ This document compares **Before vs. After** across resource lifecycle management
 | **1.3 Protraction & Retraction** | Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` (both phases) | *"Keep your torso upright — do not lean forward or backward"* |
 | **1.3 Protraction & Retraction** | Scale / Distance Drift | `L_trunk` shift `> 12%` from neutral (both phases) | *"Maintain a constant distance from the camera"* |
 | **1.3 Protraction & Retraction** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` (both phases) | *"Stay in full side view"* |
+| **1.4 Flexion (NE)** | Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your back straight"* |
+| **1.4 Flexion (NE)** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
+| **1.5 Flexion (EP)** | Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your back straight"* |
+| **1.5 Flexion (EP)** | Shoulder Horizontal Shift | `\|x_nearShoulder - x_nearShoulder_neutral\| / L_trunk_neutral > 10%` | *"Keep your shoulders stationary — do not lean your body forward"* |
+| **1.5 Flexion (EP)** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
+| **1.6 Extension (NE)** | Backward Trunk Lean | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your upper back straight — do not lean backward"* |
+| **1.6 Extension (NE)** | Shoulder Shrug | `L_trunk` shift `> 8%` from neutral | *"Relax your shoulders downward"* |
+| **1.6 Extension (NE)** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full 90° side view"* |
 | **2.1 Side Flexion** | Shoulder Hiking | Either shoulder Y hikes upward `> 8%` of torso length | *"Keep both shoulders down and relaxed"* |
 | **2.1 Side Flexion** | Lateral Trunk Lean | Hip-to-shoulder lateral tilt `> 8°` from vertical | *"Keep your torso upright"* |
 | **2.1 Side Flexion** | Head Yaw Substitution | Axial yaw delta `> 10°` | *"Tilt ear toward shoulder without turning your face"* |

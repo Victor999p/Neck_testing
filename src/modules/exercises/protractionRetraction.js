@@ -70,6 +70,8 @@ export const protractionRetractionModule = {
     const xCm = snapshot.xNoseToShoulderPx * baseline.pxToCm;
     const protractionCm = xCm - baseline.xCmNeutral;
     const retractionCm = baseline.xCmNeutral - xCm;
+    const nearEarShiftCm =
+      snapshot.xEarToShoulderPx * baseline.pxToCm - baseline.xEarCmNeutral;
 
     const activeMetric = targetSide === 'RETRACTION' ? retractionCm : protractionCm;
     const displayValue = Math.max(0, activeMetric);
@@ -83,9 +85,9 @@ export const protractionRetractionModule = {
 
     const guardrails = [];
 
-    // 1. Shared Nodding Substitution Guard: |neckAngle - neckAngle_neutral| > 15°
+    // 1. Shared Nodding Substitution Guard: gravity-referenced cranial pitch shift > 15°
     const neckPitchDelta = Math.abs(
-      normalizeAngle180(snapshot.neckAngleDeg - baseline.neckAngleNeutral)
+      normalizeAngle180(snapshot.rawNeckGravityAngleDeg - baseline.theta0Deg)
     );
     if (neckPitchDelta > 15) {
       guardrails.push({
@@ -164,6 +166,7 @@ export const protractionRetractionModule = {
         targetSide,
         xCm: Number(xCm.toFixed(2)),
         xCmNeutral: Number(baseline.xCmNeutral.toFixed(2)),
+        nearEarShiftCm: Number(nearEarShiftCm.toFixed(2)),
         protractionCm: Number(protractionCm.toFixed(2)),
         retractionCm: Number(retractionCm.toFixed(2)),
         neckPitchDeltaDeg: Number(neckPitchDelta.toFixed(1)),

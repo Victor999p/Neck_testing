@@ -37,11 +37,11 @@ export const flexionModule = {
   },
   classifyTier: classifyFlexion,
   evaluate(snapshot, baseline) {
-    const deltaRelative = normalizeAngle180(
-      snapshot.relativeAngleDeg - baseline.relativeAngleNeutral
+    const deltaAngleDeg = normalizeAngle180(
+      snapshot.rawNeckGravityAngleDeg - baseline.theta0Deg
     );
-    const flexionROM = baseline.facingSign * deltaRelative;
-    const displayValue = Math.max(0, flexionROM);
+    const flexionROM = deltaAngleDeg;
+    const displayValue = Math.max(0, deltaAngleDeg);
 
     const guardrails = [];
 
@@ -77,7 +77,7 @@ export const flexionModule = {
       });
     }
 
-    // 3. Lateral Alignment Guard: |x_11 - x_12| * videoWidth <= 0.35 * L_trunk
+    // 3. Lateral Alignment Guard: bilateral shoulder X-spread <= 0.35 * L_trunk
     const spreadRatio = snapshot.shoulderXSpreadPx / snapshot.trunkLengthPx;
     if (spreadRatio > 0.35) {
       guardrails.push({
@@ -117,6 +117,9 @@ export const flexionModule = {
       guardrails,
       isValidFrame: guardrails.length === 0,
       extraTelemetry: {
+        rawAngleDeg: Number(snapshot.rawNeckGravityAngleDeg.toFixed(1)),
+        theta0Deg: Number(baseline.theta0Deg.toFixed(1)),
+        deltaAngleDeg: Number(deltaAngleDeg.toFixed(1)),
         trunkDeltaDeg: Number(trunkDelta.toFixed(1)),
         neckLengthRatio: Number(neckRatio.toFixed(3)),
         shoulderSpreadRatio: Number(spreadRatio.toFixed(3)),

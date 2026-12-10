@@ -14,6 +14,69 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.8.0] - 2026-12-10
+
+### Added
+- **New Side-View Module — `extension_NE` (`src/modules/exercises/extensionNE.js`, Module `1.6`)**: Computes cervical extension using the 2D dot-product angle (`Math.acos`) between calibrated neutral Nose-to-NearEar vector `NE1` and live `NE2` in raw stream pixels, with screen Y-down directional filtering (`crossZ * facingSign < 0` so upward extension is positive and accidental downward flexion clamps to `0.0°`).
+- **Guardrails, Simulator & Canvas Overlay (`src/utils/poseSimulator.js`, `src/components/LiveCameraOverlay.jsx`)**: Enforces backward trunk lean (`<= 10°`), shoulder shrug (`<= 8%`), lateral profile alignment (`<= 0.35 * L_trunk`), and `1.2s` dwell hold; renders dashed `NE1` and solid `NE2` vectors on canvas; supports `0°–80°` simulated upward head pitch; and exposes `NE1`, `NE2`, `crossZ`, `facingSign`, and `extensionDeg` in Debug Telemetry.
+
+---
+
+## [2.7.0] - 2026-12-10
+
+### Added
+- **New Side-View Module — `flexion_NE` (`src/modules/exercises/flexionNE.js`, Module `1.4`)**: Computes cervical flexion using the 2D dot-product angle (`Math.acos`) between the calibrated neutral Nose-to-NearEar vector `NE1` and live `NE2` in raw stream pixels, with `facingSign * cross(NE1, NE2)` directional clamping (`>= 0`), trunk sway (`<= 10°`) and lateral alignment (`<= 0.35 * L_trunk`) guardrails, `1.2s` dwell hold, `NE1`/`NE2` canvas vectors, and `NE1`/`NE2`/`dotProduct`/`angleDeg` Debug Telemetry.
+- **New Side-View Module — `flexion_EP` (`src/modules/exercises/flexionEP.js`, Module `1.5`)**: Computes cervical flexion in bottom-origin pixel coordinates (`x = landmark.x * videoWidth`, `y = (1 - landmark.y) * videoHeight`) using the dot-product angle between calibrated vertical baseline `EP1 = [0, y]` and projected vector `EP2 = [x1 - x, y1]`, with `(x1 - x) * facingSign >= 0` directional clamping, trunk sway (`<= 10°`), shoulder horizontal shift (`<= 10%` of neutral trunk length), and lateral alignment guardrails, `EP1`/`EP2` bottom-origin canvas rendering, and `neutralXY`/`liveX1Y1`/`EP1`/`EP2`/`angleDeg` Debug Telemetry.
+- **Kinematics & Simulator Support (`src/utils/kinematics.js`, `src/utils/poseSimulator.js`, `src/components/ExerciseSelectorDashboard.jsx`)**: Added `neVectorPx` and `nearEarBottomPx` snapshot/baseline tracking, rigid nose pitch rotation and bottom-origin `flexion_EP` trajectory simulation, and dynamic Side-View module count (`5 Independent Modules`).
+
+---
+
+## [2.6.0] - 2026-12-10
+
+### Added
+- **Decoupled CSS Visual Mirroring (`src/components/LiveCameraOverlay.jsx`, `src/styles.css`)**: Added `.viewport-mirrored { transform: scaleX(-1); }` to both `<video>` and `<canvas>` during live webcam capture (while counter-flipping canvas anchor labels so text stays legible), keeping all underlying MediaPipe landmark math unmirrored.
+
+### Changed
+- **MediaPipe `pose_landmarker_full` Confidence Upgrade (`src/hooks/usePoseLandmarker.js`)**: Raised `minPoseDetectionConfidence`, `minPosePresenceConfidence`, and `minTrackingConfidence` from `0.5` to `0.6` on both GPU and CPU delegates for tighter ear (`7`, `8`) and nose (`0`) tracking.
+- **Low-Latency Smoothing Tuning (`src/utils/kinematics.js`)**: Reduced `SMOOTHING_WINDOW_FRAMES` from `12` to `5` frames and tuned `LandmarkOneEuroFilter` defaults to `minCutoff = 1.5`, `beta = 0.015` for responsive live head movement tracking.
+- **Strict Raw Stream Denormalization**: Verified all normalized `[0.0, 1.0]` coordinates scale strictly by `videoElement.videoWidth` and `videoElement.videoHeight` with unmirrored `facingSign` and anatomical `LEFT_EAR [7]` / `RIGHT_EAR [8]` indexing.
+
+---
+
+## [2.5.0] - 2026-12-10
+
+### Added
+- **AAOS Unilateral Side-Profile Goniometry (`src/utils/kinematics.js`, `flexion.js`, `extension.js`)**:
+  - Switched `90°` side-profile tracking to unilateral near-side landmarks (`nearEar` = `7` or `8` with higher visibility, `nearShoulder` = `11` or `12`, `nearHip` = `23` or `24`), matching the AAOS acromion-to-tragus moving-arm definition and eliminating occluded far-side midpoint jitter.
+  - Replaced torso-relative flexion/extension angle math with an absolute vertical gravity reference axis `(0, -1)`: `rawAngleDeg = atan2(sign * dx, -dy) * 180 / Math.PI` (`+°` Flexion, `-°` Extension).
+- **One Euro Coordinate Filter (`LandmarkOneEuroFilter`)**: Filters denormalized `(x, y)` pixel coordinates prior to `atan2` and distance calculations (`minCutoff = 1.0`, `beta = 0.007`, `dCutoff = 1.0`).
+- **Zero-Point Neutral Baseline (`theta_0`)**: Captures 20–30 stable frames (`samples.slice(-25)`) during the 3-second neutral calibration to compute `theta0Deg` and outputs `deltaAngle = rawAngleDeg - theta0Deg`, removing natural forward-head posture offset.
+- **Gravity Crosshair & Pivot Visualization (`LiveCameraOverlay.jsx`, `DebugTelemetryPanel.jsx`)**: Draws vertical/horizontal gravity reference lines and angle arc through the `nearShoulder` pivot (`Pivot (Acromion)`), highlights `nearShoulder -> nearEar`, and displays `AAOS Gravity Angle` (`Raw · θ₀ · Δ`) and `Near-Side Profile` coordinates in Debug Telemetry.
+
+### Changed
+- **Protraction & Retraction (`protractionRetraction.js`)**: Anchored horizontal translation to unilateral `nearShoulder -> Nose (0)` and updated the nodding substitution guard to use gravity-referenced `|rawNeckGravityAngleDeg - theta0Deg| <= 15°`.
+- **Pose Simulator (`poseSimulator.js`)**: Placed near-side landmarks directly at true kinematic coordinates with occluded far-side visibility (`0.38–0.42`) and added `neutralForwardHeadDeg` for zero-point calibration testing.
+
+---
+
+## [2.4.0] - 2026-12-10
+
+### Added
+- **Unified `EarMid` / `ShoulderMid` / `HipMid` Bilateral Midpoint Architecture (`src/utils/kinematics.js`)**:
+  - Added `EarMid = (P[7] + P[8]) / 2` when both ears satisfy `visibility > 0.50` and near-side ear satisfies `visibility > 0.60`, with automatic occlusion fallback to the single near-side ear (`P[7]` or `P[8]`) when far-side `visibility < 0.50`.
+  - Added bilateral ear X-spread profile alignment verification (`earXSpreadPx / trunkLengthPx <= 0.25` when `!usedEarFallback`) to `flexion.js` and `extension.js`.
+  - Added secondary `earMidShiftCm` tracking (`ShoulderMid` → `EarMid`) in `protractionRetraction.js` telemetry alongside primary `ShoulderMid` → `Nose (0)` translation (`X_cm`).
+  - Added `EarMid`, `ShoulderMid`, and `HipMid` anchor rendering (`HipMid -> ShoulderMid -> EarMid`) on the canvas overlay (`LiveCameraOverlay.jsx`) and `Anchors (px)` + `Ear` fallback status in `DebugTelemetryPanel.jsx`.
+
+### Changed
+- **Sagittal Neck Vector & Scale Anchoring (`src/utils/kinematics.js`)**:
+  - Anchored `neckAngle` and `L_neck` to `ShoulderMid -> EarMid`.
+  - Anchored `facingSign` to `Nose (0)` vs. `EarMid` (`+1` if `x_nose >= x_EarMid`, `-1` if `x_nose < x_EarMid`).
+  - Anchored Head-to-Hip `pxToCm` calibration to `|y_EarMid - y_HipMid|` (`upperBodyCm / headToHipPixelHeight`).
+- **Pose Simulator (`src/utils/poseSimulator.js`)**: Rendered symmetric bilateral ears (`7`, `8`) around the side-view head center so `EarMid` tracks cleanly during simulated sagittal assessments.
+
+---
+
 ## [2.3.0] - 2026-12-10
 
 ### Added

@@ -653,6 +653,10 @@ code,
   pointer-events: none;
 }
 
+.viewport-mirrored {
+  transform: scaleX(-1);
+}
+
 .viewport-status-overlay {
   position: absolute;
   inset: 0;

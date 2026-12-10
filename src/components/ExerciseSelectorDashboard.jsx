@@ -191,7 +191,7 @@ export function ExerciseSelectorDashboard({
         <div className="module-group__header">
           <Eye size={16} className="text-sky" />
           <h2>Side-View Modules (Sagittal Plane · 90° Profile)</h2>
-          <span className="group-tag">3 Independent Modules</span>
+          <span className="group-tag">{sideViewModules.length} Independent Modules</span>
         </div>
         <div className="module-grid module-grid--three">{sideViewModules.map(renderCard)}</div>
       </section>
@@ -200,7 +200,7 @@ export function ExerciseSelectorDashboard({
         <div className="module-group__header">
           <Eye size={16} className="text-sky" />
           <h2>Front-View Modules (Coronal &amp; Transverse Planes · 0° Facing)</h2>
-          <span className="group-tag">2 Bilateral Modules</span>
+          <span className="group-tag">{frontViewModules.length} Bilateral Modules</span>
         </div>
         <div className="module-grid module-grid--two">{frontViewModules.map(renderCard)}</div>
       </section>

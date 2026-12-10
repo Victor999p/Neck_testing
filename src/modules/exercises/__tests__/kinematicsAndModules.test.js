@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildNeutralBaseline,
   computeKinematicsSnapshot,
+  LandmarkOneEuroFilter,
   LandmarkRollingSmoother,
   signedAngleBetweenDeg,
+  SMOOTHING_WINDOW_FRAMES,
   UPPER_BODY_HEIGHT_RATIO,
 } from '../../../utils/kinematics.js';
 import {
@@ -14,7 +16,10 @@ import {
   axialRotationModule,
   EXERCISE_MODULES,
   extensionModule,
+  extensionNEModule,
+  flexionEPModule,
   flexionModule,
+  flexionNEModule,
   protractionRetractionModule,
   sideFlexionModule,
 } from '../index.js';
@@ -347,5 +352,262 @@ describe('dresio-pose-js — Head-to-Hip Kinematics, Guardrails & ROM Scoring', 
     expect(DEFAULT_IDLE_TIMEOUT_MS).toBe(180000);
     expect(IDLE_TIMEOUT_OPTIONS.some((o) => o.ms === 180000)).toBe(true);
     expect(IDLE_TIMEOUT_OPTIONS.some((o) => o.ms === 15000)).toBe(true);
+  });
+
+  it('AAOS Unilateral Side Profile: ignores jittery occluded far-side ear & shoulder completely', () => {
+    const lm = generateSimulatedLandmarks(
+      'flexion',
+      'SIDE_VIEW',
+      { ...DEFAULT_SIMULATION_CONTROLS, enabled: true, facingSign: 1, excursion: 45 },
+      170,
+      1280,
+      720
+    );
+    const cleanSnap = computeKinematicsSnapshot(lm, 1280, 720, 'SIDE_VIEW', 1000);
+
+    // Corrupt occluded far-side ear (7) & shoulder (11) with wild jitter
+    const jitteredLm = lm.map((p) => ({ ...p }));
+    jitteredLm[LM.LEFT_EAR] = { x: 0.1, y: 0.9, z: 0, visibility: 0.35 };
+    jitteredLm[LM.LEFT_SHOULDER] = { x: 0.5, y: 0.9, z: 0, visibility: 0.35 };
+    const jitteredSnap = computeKinematicsSnapshot(jitteredLm, 1280, 720, 'SIDE_VIEW', 1000);
+
+    expect(jitteredSnap.nearEarIndex).toBe(8);
+    expect(jitteredSnap.nearShoulderIndex).toBe(12);
+    expect(jitteredSnap.rawNeckGravityAngleDeg).toBeCloseTo(cleanSnap.rawNeckGravityAngleDeg, 5);
+  });
+
+  it('AAOS Gravity Axis Math: flexion (+°), extension (-°), torso-lean independence & facingSign invariance', () => {
+    for (const facingSign of [1, -1]) {
+      const flex = runSimulatedEval(flexionModule, { excursion: 50 }, undefined, facingSign);
+      expect(flex.evaluation.extraTelemetry.deltaAngleDeg).toBeCloseTo(50, 0);
+      expect(flex.evaluation.displayValue).toBeCloseTo(50, 0);
+
+      const ext = runSimulatedEval(extensionModule, { excursion: 50 }, undefined, facingSign);
+      expect(ext.evaluation.extraTelemetry.deltaAngleDeg).toBeCloseTo(-50, 0);
+      expect(ext.evaluation.displayValue).toBeCloseTo(50, 0);
+    }
+
+    // Torso lean does NOT corrupt rawNeckGravityAngleDeg when nearShoulder -> nearEar stays vertical
+    const upright = runSimulatedEval(flexionModule, { excursion: 0, trunkLeanDeg: 0 });
+    const leaned = runSimulatedEval(flexionModule, { excursion: 0, trunkLeanDeg: 8 });
+    expect(leaned.snapshot.rawNeckGravityAngleDeg).toBeCloseTo(
+      upright.snapshot.rawNeckGravityAngleDeg,
+      3
+    );
+  });
+
+  it('Zero-Point Baseline Calibration (theta_0): removes 15° forward-head posture offset', () => {
+    const fhpNeutralCtrl = {
+      ...DEFAULT_SIMULATION_CONTROLS,
+      enabled: true,
+      facingSign: 1,
+      neutralForwardHeadDeg: 15,
+      excursion: 0,
+    };
+    const neutralSamples = Array.from({ length: 25 }, (_, i) =>
+      computeKinematicsSnapshot(
+        generateSimulatedLandmarks('flexion', 'SIDE_VIEW', fhpNeutralCtrl, 170),
+        1280,
+        720,
+        'SIDE_VIEW',
+        i * 33
+      )
+    );
+    const baseline = buildNeutralBaseline(neutralSamples, 170);
+    expect(baseline.theta0Deg).toBeCloseTo(15, 1);
+
+    // At neutral, deltaAngle is 0.0°
+    const atNeutral = flexionModule.evaluate(neutralSamples[24], baseline);
+    expect(atNeutral.displayValue).toBeCloseTo(0, 1);
+
+    // Flexing 50° beyond the 15° FHP neutral outputs +50.0° (not 65.0°)
+    const flex50Snap = computeKinematicsSnapshot(
+      generateSimulatedLandmarks(
+        'flexion',
+        'SIDE_VIEW',
+        { ...fhpNeutralCtrl, excursion: 50 },
+        170
+      ),
+      1280,
+      720,
+      'SIDE_VIEW',
+      2000
+    );
+    const ev = flexionModule.evaluate(flex50Snap, baseline);
+    expect(ev.displayValue).toBeCloseTo(50, 1);
+    expect(ev.extraTelemetry.rawAngleDeg).toBeCloseTo(65, 1);
+    expect(ev.extraTelemetry.theta0Deg).toBeCloseTo(15, 1);
+  });
+
+  it('LandmarkOneEuroFilter smooths noisy coordinate jitter before atan2 and converges cleanly', () => {
+    const filter = new LandmarkOneEuroFilter({ minCutoff: 1.0, beta: 0.007 });
+    const ctrl = { ...DEFAULT_SIMULATION_CONTROLS, enabled: true, excursion: 40 };
+    let lastSnap = null;
+    for (let i = 0; i < 30; i++) {
+      const lm = generateSimulatedLandmarks('flexion', 'SIDE_VIEW', ctrl, 170);
+      // Inject alternating +/- noise on nearEar
+      lm[LM.RIGHT_EAR].x += i % 2 === 0 ? 0.005 : -0.005;
+      lm[LM.RIGHT_EAR].y += i % 2 === 0 ? -0.004 : 0.004;
+      lastSnap = computeKinematicsSnapshot(lm, 1280, 720, 'SIDE_VIEW', i * 33, filter);
+    }
+    expect(lastSnap.rawNeckGravityAngleDeg).toBeGreaterThan(36);
+    expect(lastSnap.rawNeckGravityAngleDeg).toBeLessThan(44);
+  });
+
+  it('ProtractionRetraction reports unilateral nearShoulder -> Nose(0) & nearEarShiftCm telemetry', () => {
+    const res = runSimulatedEval(protractionRetractionModule, { excursion: 7.5 }, 'PROTRACTION');
+    expect(res.evaluation.extraTelemetry).toHaveProperty('nearEarShiftCm');
+    expect(typeof res.evaluation.extraTelemetry.nearEarShiftCm).toBe('number');
+  });
+
+  it('Low-latency smoothing window is 4–6 frames and aspect-ratio denormalization is invariant across 640x480 vs 1280x720', () => {
+    expect(SMOOTHING_WINDOW_FRAMES).toBeGreaterThanOrEqual(4);
+    expect(SMOOTHING_WINDOW_FRAMES).toBeLessThanOrEqual(6);
+
+    // Same physical 45° flexion geometry expressed in 640x480 vs 1280x720 normalized coords
+    const lm720 = generateSimulatedLandmarks(
+      'flexion',
+      'SIDE_VIEW',
+      { ...DEFAULT_SIMULATION_CONTROLS, enabled: true, excursion: 45 },
+      170,
+      1280,
+      720
+    );
+    const lm480 = generateSimulatedLandmarks(
+      'flexion',
+      'SIDE_VIEW',
+      { ...DEFAULT_SIMULATION_CONTROLS, enabled: true, excursion: 45 },
+      170,
+      640,
+      480
+    );
+
+    const snap720 = computeKinematicsSnapshot(lm720, 1280, 720, 'SIDE_VIEW', 1000);
+    const snap480 = computeKinematicsSnapshot(lm480, 640, 480, 'SIDE_VIEW', 1000);
+    expect(snap720.rawNeckGravityAngleDeg).toBeCloseTo(45, 0);
+    expect(snap480.rawNeckGravityAngleDeg).toBeCloseTo(45, 0);
+    expect(snap720.facingSign).toBe(1);
+    expect(snap480.facingSign).toBe(1);
+
+    // Front-view anatomical LEFT_EAR [7] vs RIGHT_EAR [8] axialScore is resolution-invariant
+    const front720 = generateSimulatedLandmarks(
+      'axialRotation',
+      'FRONT_VIEW',
+      { ...DEFAULT_SIMULATION_CONTROLS, enabled: true, excursion: 55 },
+      170,
+      1280,
+      720
+    );
+    const front480 = generateSimulatedLandmarks(
+      'axialRotation',
+      'FRONT_VIEW',
+      { ...DEFAULT_SIMULATION_CONTROLS, enabled: true, excursion: 55 },
+      170,
+      640,
+      480
+    );
+    const frontSnap720 = computeKinematicsSnapshot(front720, 1280, 720, 'FRONT_VIEW', 1000);
+    const frontSnap480 = computeKinematicsSnapshot(front480, 640, 480, 'FRONT_VIEW', 1000);
+    expect(frontSnap720.axialScore).toBeCloseTo(frontSnap480.axialScore, 2);
+    expect(frontSnap720.axialScore).toBeGreaterThan(0);
+  });
+
+  it('Flexion (Nose-Ear / flexion_NE, 1.4): NE1/NE2 dot-product angle, cut-offs, directional clamp & guardrails', () => {
+    for (const facingSign of [1, -1]) {
+      const g62 = runSimulatedEval(flexionNEModule, { excursion: 62 }, undefined, facingSign);
+      expect(g62.evaluation.displayValue).toBeCloseTo(62, 0);
+      expect(g62.evaluation.tier).toBe('GREEN');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('NE1');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('NE2');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('dotProduct');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('angleDeg');
+
+      const y50 = runSimulatedEval(flexionNEModule, { excursion: 50 }, undefined, facingSign);
+      expect(y50.evaluation.displayValue).toBeCloseTo(50, 0);
+      expect(y50.evaluation.tier).toBe('YELLOW');
+
+      const r35 = runSimulatedEval(flexionNEModule, { excursion: 35 }, undefined, facingSign);
+      expect(r35.evaluation.displayValue).toBeCloseTo(35, 0);
+      expect(r35.evaluation.tier).toBe('RED');
+
+      // Backward extension clamps to 0.0° via cross2 directional check
+      const backExt = runSimulatedEval(flexionNEModule, { excursion: -25 }, undefined, facingSign);
+      expect(backExt.evaluation.displayValue).toBe(0);
+    }
+
+    const sway = runSimulatedEval(flexionNEModule, { excursion: 50, trunkLeanDeg: 14 });
+    expect(sway.evaluation.guardrails.some((g) => g.id === 'trunk_sway')).toBe(true);
+  });
+
+  it('Flexion (Ear Projection / flexion_EP, 1.5): bottom-origin EP1/EP2 angle, cut-offs, directional clamp & guardrails', () => {
+    for (const facingSign of [1, -1]) {
+      const g62 = runSimulatedEval(flexionEPModule, { excursion: 62 }, undefined, facingSign);
+      expect(g62.evaluation.displayValue).toBeCloseTo(62, 0);
+      expect(g62.evaluation.tier).toBe('GREEN');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('neutralXY');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('liveX1Y1');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('EP1');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('EP2');
+      expect(g62.evaluation.extraTelemetry).toHaveProperty('angleDeg');
+
+      const y50 = runSimulatedEval(flexionEPModule, { excursion: 50 }, undefined, facingSign);
+      expect(y50.evaluation.displayValue).toBeCloseTo(50, 0);
+      expect(y50.evaluation.tier).toBe('YELLOW');
+
+      const r35 = runSimulatedEval(flexionEPModule, { excursion: 35 }, undefined, facingSign);
+      expect(r35.evaluation.displayValue).toBeCloseTo(35, 0);
+      expect(r35.evaluation.tier).toBe('RED');
+
+      // Backward ear translation clamps to 0.0°
+      const backMove = runSimulatedEval(flexionEPModule, { excursion: -20 }, undefined, facingSign);
+      expect(backMove.evaluation.displayValue).toBe(0);
+    }
+
+    const sway = runSimulatedEval(flexionEPModule, { excursion: 50, trunkLeanDeg: 14 });
+    expect(sway.evaluation.guardrails.some((g) => g.id === 'trunk_sway')).toBe(true);
+
+    const shoulderShift = runSimulatedEval(flexionEPModule, {
+      excursion: 50,
+      secondaryCheatDeg: 15,
+    });
+    expect(
+      shoulderShift.evaluation.guardrails.some((g) => g.id === 'shoulder_horizontal_shift')
+    ).toBe(true);
+  });
+
+  it('Extension (Nose-Ear / extension_NE, 1.6): NE1/NE2 dot-product angle, crossZ * facingSign < 0 filter, cut-offs & guardrails', () => {
+    for (const facingSign of [1, -1]) {
+      const g65 = runSimulatedEval(extensionNEModule, { excursion: 65 }, undefined, facingSign);
+      expect(g65.evaluation.displayValue).toBeCloseTo(65, 0);
+      expect(g65.evaluation.tier).toBe('GREEN');
+      expect(g65.evaluation.extraTelemetry).toHaveProperty('NE1');
+      expect(g65.evaluation.extraTelemetry).toHaveProperty('NE2');
+      expect(g65.evaluation.extraTelemetry).toHaveProperty('crossZ');
+      expect(g65.evaluation.extraTelemetry.facingSign).toBe(facingSign);
+      expect(g65.evaluation.extraTelemetry).toHaveProperty('extensionDeg');
+      expect(g65.evaluation.extraTelemetry.crossZ * facingSign).toBeLessThan(0);
+
+      const g80 = runSimulatedEval(extensionNEModule, { excursion: 80 }, undefined, facingSign);
+      expect(g80.evaluation.displayValue).toBeCloseTo(80, 0);
+      expect(g80.evaluation.tier).toBe('GREEN');
+
+      const y50 = runSimulatedEval(extensionNEModule, { excursion: 50 }, undefined, facingSign);
+      expect(y50.evaluation.displayValue).toBeCloseTo(50, 0);
+      expect(y50.evaluation.tier).toBe('YELLOW');
+
+      const r35 = runSimulatedEval(extensionNEModule, { excursion: 35 }, undefined, facingSign);
+      expect(r35.evaluation.displayValue).toBeCloseTo(35, 0);
+      expect(r35.evaluation.tier).toBe('RED');
+
+      // Accidental downward flexion clamps to 0.0°
+      const downFlex = runSimulatedEval(extensionNEModule, { excursion: -25 }, undefined, facingSign);
+      expect(downFlex.evaluation.displayValue).toBe(0);
+    }
+
+    const lean = runSimulatedEval(extensionNEModule, { excursion: 50, trunkLeanDeg: -14 });
+    expect(lean.evaluation.guardrails.some((g) => g.id === 'backward_trunk_lean')).toBe(true);
+
+    const shrug = runSimulatedEval(extensionNEModule, { excursion: 50, shoulderShrugPct: 11 });
+    expect(shrug.evaluation.guardrails.some((g) => g.id === 'shoulder_shrug')).toBe(true);
   });
 });

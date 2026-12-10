@@ -5,6 +5,7 @@ export const DEFAULT_SIMULATION_CONTROLS = Object.freeze({
   enabled: false,
   excursion: 0,
   facingSign: 1,
+  neutralForwardHeadDeg: 0,
   trunkLeanDeg: 0,
   shoulderShrugPct: 0,
   secondaryCheatDeg: 0,
@@ -49,39 +50,76 @@ export function generateSimulatedLandmarks(
   const baseNeckLenPx = baseHeadToHipPx * 0.28;
 
   const upperBodyCm = Math.max(120, subjectHeightCm) * UPPER_BODY_HEIGHT_RATIO;
-  const neutralHeadToHipPx = baseTrunkLenPx + baseNeckLenPx + 9.33;
+  const neutralHeadToHipPx = baseTrunkLenPx + baseNeckLenPx;
   const pxPerCm = neutralHeadToHipPx / upperBodyCm;
 
   if (viewMode === 'SIDE_VIEW') {
     const sign = controls.facingSign;
-    const hipX = cx;
+    const isEP = exerciseId === 'flexion_EP';
+    const hipX = isEP ? cx - sign * 330 : cx;
+    const activeHipY = isEP ? videoHeight * 0.93 : hipY;
 
     const trunkRad = ((-90 + sign * controls.trunkLeanDeg) * Math.PI) / 180;
     const effectiveTrunkLen = baseTrunkLenPx * (1 + controls.shoulderShrugPct / 100);
-    const shoulderX = hipX + Math.cos(trunkRad) * effectiveTrunkLen;
-    const shoulderY = hipY + Math.sin(trunkRad) * effectiveTrunkLen;
+    const shoulderShiftPx = isEP ? sign * (controls.secondaryCheatDeg / 100) * baseTrunkLenPx : 0;
+    const shoulderX = hipX + Math.cos(trunkRad) * effectiveTrunkLen + shoulderShiftPx;
+    const shoulderY = activeHipY + Math.sin(trunkRad) * effectiveTrunkLen;
 
     let neckOffsetDeg = 0;
     let neckLen = baseNeckLenPx;
     let extraForwardPx = 0;
+    const fhpDeg = controls.neutralForwardHeadDeg ?? 0;
+    let forwardPitchDeg = fhpDeg;
 
-    if (exerciseId === 'flexion') {
-      neckOffsetDeg = sign * controls.excursion;
-      neckLen = baseNeckLenPx * (1 + controls.secondaryCheatDeg / 100);
-    } else if (exerciseId === 'extension') {
-      neckOffsetDeg = -sign * controls.excursion;
+    let neckRad;
+    let earX;
+    let earY;
+    if (exerciseId === 'flexion' || exerciseId === 'flexion_NE') {
+      forwardPitchDeg = fhpDeg + controls.excursion;
+      neckOffsetDeg = sign * forwardPitchDeg;
+      neckLen =
+        exerciseId === 'flexion'
+          ? baseNeckLenPx * (1 + controls.secondaryCheatDeg / 100)
+          : baseNeckLenPx;
+      // Gravity-referenced absolute neck angle (independent of trunk lean)
+      neckRad = (-90 * Math.PI) / 180 + (neckOffsetDeg * Math.PI) / 180;
+      earX = shoulderX + Math.cos(neckRad) * neckLen;
+      earY = shoulderY + Math.sin(neckRad) * neckLen;
+    } else if (exerciseId === 'extension' || exerciseId === 'extension_NE') {
+      forwardPitchDeg = fhpDeg - controls.excursion;
+      neckOffsetDeg = sign * forwardPitchDeg;
+      neckRad = (-90 * Math.PI) / 180 + (neckOffsetDeg * Math.PI) / 180;
+      earX = shoulderX + Math.cos(neckRad) * neckLen;
+      earY = shoulderY + Math.sin(neckRad) * neckLen;
     } else if (exerciseId === 'protractionRetraction') {
       extraForwardPx = sign * controls.excursion * pxPerCm;
-      neckOffsetDeg = sign * controls.secondaryCheatDeg;
+      forwardPitchDeg = fhpDeg + controls.secondaryCheatDeg;
+      neckOffsetDeg = sign * forwardPitchDeg;
+      neckRad = (-90 * Math.PI) / 180 + (neckOffsetDeg * Math.PI) / 180;
+      earX = shoulderX + Math.cos(neckRad) * neckLen + extraForwardPx * 0.15;
+      earY = shoulderY + Math.sin(neckRad) * neckLen;
+    } else if (isEP) {
+      const earX0 = hipX;
+      const earY0 = activeHipY - baseTrunkLenPx - baseNeckLenPx;
+      const y0Bottom = videoHeight - earY0;
+      const t = Math.min(1, Math.abs(controls.excursion) / 75);
+      const y1Bottom = y0Bottom * (1 - t) + 235 * t;
+      const epRad = (controls.excursion * Math.PI) / 180;
+      earX = earX0 + sign * y1Bottom * Math.tan(epRad) + shoulderShiftPx;
+      earY = videoHeight - y1Bottom;
+      forwardPitchDeg = fhpDeg + Math.max(-45, Math.min(75, controls.excursion));
+    } else {
+      neckRad = trunkRad;
+      earX = shoulderX + Math.cos(neckRad) * neckLen;
+      earY = shoulderY + Math.sin(neckRad) * neckLen;
     }
 
-    const neckRad = trunkRad + (neckOffsetDeg * Math.PI) / 180;
-    const earX = shoulderX + Math.cos(neckRad) * neckLen + extraForwardPx * 0.15;
-    const earY = shoulderY + Math.sin(neckRad) * neckLen;
-
-    const headForwardBase = sign * (baseNeckLenPx * 0.62);
-    const noseX = earX + headForwardBase + extraForwardPx * 0.85;
-    const noseY = earY + Math.sin((neckOffsetDeg * Math.PI) / 180) * 18;
+    const headForwardDist = baseNeckLenPx * 0.62;
+    const forwardPitchRad = (forwardPitchDeg * Math.PI) / 180;
+    const rawNoseX =
+      earX + sign * headForwardDist * Math.cos(forwardPitchRad) + extraForwardPx * 0.85;
+    const noseX = Math.max(videoWidth * 0.04, Math.min(videoWidth * 0.96, rawNoseX));
+    const noseY = earY + headForwardDist * Math.sin(forwardPitchRad);
 
     const nearEarIdx = sign === 1 ? LM.RIGHT_EAR : LM.LEFT_EAR;
     const farEarIdx = sign === 1 ? LM.LEFT_EAR : LM.RIGHT_EAR;
@@ -90,23 +128,25 @@ export function generateSimulatedLandmarks(
     const nearHipIdx = sign === 1 ? LM.RIGHT_HIP : LM.LEFT_HIP;
     const farHipIdx = sign === 1 ? LM.LEFT_HIP : LM.RIGHT_HIP;
 
+    // Unilateral near-side landmarks placed directly at true kinematic positions;
+    // far-side landmarks offset slightly behind with occluded visibility (0.35 - 0.45).
     setPx(LM.NOSE, noseX, noseY, 0.98);
     setPx(LM.LEFT_EYE, earX + sign * 38, earY - 14, 0.92);
     setPx(LM.RIGHT_EYE, earX + sign * 40, earY - 14, 0.92);
     setPx(nearEarIdx, earX, earY, 0.97);
-    setPx(farEarIdx, earX - sign * 10, earY, 0.42);
+    setPx(farEarIdx, earX - sign * 10, earY + 2, 0.38);
     setPx(LM.MOUTH_LEFT, noseX - sign * 10, noseY + 18, 0.88);
     setPx(LM.MOUTH_RIGHT, noseX - sign * 8, noseY + 18, 0.88);
 
-    setPx(nearShoulderIdx, shoulderX + sign * 8, shoulderY, 0.97);
-    setPx(farShoulderIdx, shoulderX - sign * 8, shoulderY, 0.78);
+    setPx(nearShoulderIdx, shoulderX, shoulderY, 0.97);
+    setPx(farShoulderIdx, shoulderX - sign * 12, shoulderY + 3, 0.42);
     setPx(LM.LEFT_ELBOW, shoulderX - sign * 8, shoulderY + baseTrunkLenPx * 0.5, 0.9);
     setPx(LM.RIGHT_ELBOW, shoulderX + sign * 6, shoulderY + baseTrunkLenPx * 0.5, 0.94);
     setPx(LM.LEFT_WRIST, shoulderX + sign * 12, shoulderY + baseTrunkLenPx * 0.95, 0.85);
     setPx(LM.RIGHT_WRIST, shoulderX + sign * 18, shoulderY + baseTrunkLenPx * 0.95, 0.9);
 
-    setPx(nearHipIdx, hipX + sign * 6, hipY, 0.96);
-    setPx(farHipIdx, hipX - sign * 6, hipY, 0.74);
+    setPx(nearHipIdx, hipX, activeHipY, 0.96);
+    setPx(farHipIdx, hipX - sign * 10, activeHipY + 2, 0.42);
 
     // Lower limbs intentionally off-frame for Head-to-Hip verification
     setPx(LM.LEFT_KNEE, hipX + sign * 24, videoHeight * 1.15, 0.12);

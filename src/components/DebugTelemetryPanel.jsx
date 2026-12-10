@@ -80,6 +80,17 @@ export function DebugTelemetryPanel({
                       {telemetry.farEarOcclusionClamped ? 'Y' : 'N'}
                     </dd>
                   </div>
+                  {telemetry.nearEar && (
+                    <div>
+                      <dt>Near-Side Profile</dt>
+                      <dd>
+                        {telemetry.activeSideProfile} · E({telemetry.nearEar.x},
+                        {telemetry.nearEar.y}) · P({telemetry.nearShoulder.x},
+                        {telemetry.nearShoulder.y}) · H({telemetry.nearHip.x},
+                        {telemetry.nearHip.y})
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Camera Lifecycle</dt>
                     <dd>
@@ -101,6 +112,13 @@ export function DebugTelemetryPanel({
                     <dd>
                       {telemetry.primaryMetric}{' '}
                       {telemetry.metricUnit === 'deg' ? '°' : 'cm'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>AAOS Gravity Angle</dt>
+                    <dd>
+                      Raw {telemetry.rawAngleDeg}° · θ₀ {telemetry.theta0Deg}° · Δ{' '}
+                      {telemetry.deltaAngleDeg > 0 ? `+${telemetry.deltaAngleDeg}` : telemetry.deltaAngleDeg}°
                     </dd>
                   </div>
                   <div>

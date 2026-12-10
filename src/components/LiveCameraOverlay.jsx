@@ -60,6 +60,7 @@ export function LiveCameraOverlay({
   onSelectBilateralSide,
 }) {
   const canvasRef = useRef(null);
+  const isMirrored = !simulation.enabled;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -122,58 +123,154 @@ export function LiveCameraOverlay({
       ctx.stroke();
     }
 
-    // Vertical reference plumb line through hipMid
-    ctx.save();
-    ctx.setLineDash([8, 8]);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(snap.hipMid.x, snap.hipMid.y + 40);
-    ctx.lineTo(snap.hipMid.x, Math.max(20, snap.earNear.y - 90));
-    ctx.stroke();
-    ctx.restore();
-
     const trunkAlert = violatedSegments.has('trunk') || violatedSegments.has('scale');
     const neckAlert = violatedSegments.has('neck');
     const shoulderAlert = violatedSegments.has('shoulders');
     const headAlert = violatedSegments.has('head');
 
-    // Trunk vector: HipMid -> ShoulderMid
-    ctx.strokeStyle = trunkAlert ? '#ef4444' : '#38bdf8';
-    ctx.lineWidth = trunkAlert ? 6 : 5;
-    ctx.beginPath();
-    ctx.moveTo(snap.hipMid.x, snap.hipMid.y);
-    ctx.lineTo(snap.shoulderMid.x, snap.shoulderMid.y);
-    ctx.stroke();
-
     if (moduleConfig.viewMode === 'SIDE_VIEW') {
-      // Neck vector: ShoulderMid -> EarNear
-      ctx.strokeStyle = neckAlert ? '#ef4444' : '#10b981';
-      ctx.lineWidth = neckAlert ? 6 : 5;
+      // AAOS vertical & horizontal gravity reference crosshair through nearShoulder pivot
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(snap.shoulderMid.x, snap.shoulderMid.y);
-      ctx.lineTo(snap.earNear.x, snap.earNear.y);
+      // Vertical gravity axis (fixed arm: upward (0, -1) through nearShoulder)
+      ctx.moveTo(snap.nearShoulder.x, snap.nearHip.y + 30);
+      ctx.lineTo(snap.nearShoulder.x, Math.max(20, snap.nearEar.y - 90));
+      // Horizontal gravity reference line through nearShoulder pivot
+      ctx.moveTo(snap.nearShoulder.x - 110, snap.nearShoulder.y);
+      ctx.lineTo(snap.nearShoulder.x + 110, snap.nearShoulder.y);
       ctx.stroke();
+      ctx.restore();
+
+      // Unilateral trunk reference vector: nearHip -> nearShoulder
+      ctx.strokeStyle = trunkAlert ? '#ef4444' : 'rgba(56, 189, 248, 0.72)';
+      ctx.lineWidth = trunkAlert ? 6 : 4;
+      ctx.beginPath();
+      ctx.moveTo(snap.nearHip.x, snap.nearHip.y);
+      ctx.lineTo(snap.nearShoulder.x, snap.nearShoulder.y);
+      ctx.stroke();
+
+      // AAOS moving arm vector: nearShoulder (acromion) -> nearEar (tragus)
+      ctx.strokeStyle = neckAlert ? '#ef4444' : '#10b981';
+      ctx.lineWidth = neckAlert ? 6 : 5.5;
+      ctx.beginPath();
+      ctx.moveTo(snap.nearShoulder.x, snap.nearShoulder.y);
+      ctx.lineTo(snap.nearEar.x, snap.nearEar.y);
+      ctx.stroke();
+
+      // Subtle angle arc from vertical upward (-PI/2) to moving arm around nearShoulder pivot
+      const movingAngle = Math.atan2(
+        snap.nearEar.y - snap.nearShoulder.y,
+        snap.nearEar.x - snap.nearShoulder.x
+      );
+      const vertAngle = -Math.PI / 2;
+      let diff = movingAngle - vertAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) > 0.03) {
+        ctx.save();
+        ctx.strokeStyle = neckAlert ? 'rgba(239, 68, 68, 0.75)' : 'rgba(16, 185, 129, 0.75)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(
+          snap.nearShoulder.x,
+          snap.nearShoulder.y,
+          42,
+          vertAngle,
+          vertAngle + diff,
+          diff < 0
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (moduleConfig.id === 'protractionRetraction') {
         const nose = pts[LM.NOSE];
-        const shoulderNear = pts[snap.nearShoulderIndex];
         ctx.save();
         ctx.strokeStyle = '#f59e0b';
         ctx.lineWidth = 3;
         ctx.setLineDash([6, 4]);
         ctx.beginPath();
-        ctx.moveTo(shoulderNear.x, nose.y);
+        ctx.moveTo(snap.nearShoulder.x, nose.y);
         ctx.lineTo(nose.x, nose.y);
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.moveTo(shoulderNear.x, shoulderNear.y);
-        ctx.lineTo(shoulderNear.x, nose.y);
+        ctx.moveTo(snap.nearShoulder.x, snap.nearShoulder.y);
+        ctx.lineTo(snap.nearShoulder.x, nose.y);
         ctx.stroke();
         ctx.restore();
+      } else if (moduleConfig.id === 'flexion_NE' || moduleConfig.id === 'extension_NE') {
+        const nose = pts[LM.NOSE];
+        const ne1 = engineState.baseline?.ne1VectorPx;
+        if (ne1) {
+          ctx.save();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 5]);
+          ctx.beginPath();
+          ctx.moveTo(nose.x, nose.y);
+          ctx.lineTo(nose.x + ne1.x, nose.y + ne1.y);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.save();
+        ctx.strokeStyle = neckAlert ? '#ef4444' : '#f59e0b';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(nose.x, nose.y);
+        ctx.lineTo(snap.nearEar.x, snap.nearEar.y);
+        ctx.stroke();
+        ctx.restore();
+      } else if (moduleConfig.id === 'flexion_EP') {
+        const baseBottom = engineState.baseline?.nearEarBottomNeutralPx;
+        const originX = baseBottom?.x ?? snap.nearEar.x;
+        const originCanvasY = height;
+        const neutralEarY = baseBottom ? height - baseBottom.y : snap.nearEar.y;
+
+        ctx.save();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(originX, originCanvasY);
+        ctx.lineTo(originX, neutralEarY);
+        ctx.stroke();
+        ctx.restore();
+
+        if (baseBottom) {
+          ctx.save();
+          ctx.strokeStyle = shoulderAlert || trunkAlert ? '#ef4444' : '#f59e0b';
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          ctx.moveTo(originX, originCanvasY);
+          ctx.lineTo(snap.nearEar.x, snap.nearEar.y);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     } else {
+      // Front-view vertical reference plumb line through hipMid
+      ctx.save();
+      ctx.setLineDash([8, 8]);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(snap.hipMid.x, snap.hipMid.y + 40);
+      ctx.lineTo(snap.hipMid.x, Math.max(20, snap.nearEar.y - 90));
+      ctx.stroke();
+      ctx.restore();
+
+      // Trunk vector: HipMid -> ShoulderMid
+      ctx.strokeStyle = trunkAlert ? '#ef4444' : '#38bdf8';
+      ctx.lineWidth = trunkAlert ? 6 : 5;
+      ctx.beginPath();
+      ctx.moveTo(snap.hipMid.x, snap.hipMid.y);
+      ctx.lineTo(snap.shoulderMid.x, snap.shoulderMid.y);
+      ctx.stroke();
+
       const ls = pts[LM.LEFT_SHOULDER];
       const rs = pts[LM.RIGHT_SHOULDER];
       ctx.strokeStyle = shoulderAlert ? '#ef4444' : '#38bdf8';
@@ -228,16 +325,46 @@ export function LiveCameraOverlay({
       ctx.stroke();
     }
 
-    for (const mid of [snap.shoulderMid, snap.hipMid]) {
-      ctx.fillStyle = '#38bdf8';
+    const anchors =
+      moduleConfig.viewMode === 'SIDE_VIEW'
+        ? [
+            { pt: snap.nearEar, label: 'NearEar', color: '#10b981' },
+            { pt: snap.nearShoulder, label: 'Pivot (Acromion)', color: '#38bdf8' },
+            { pt: snap.nearHip, label: 'NearHip', color: '#38bdf8' },
+          ]
+        : [
+            { pt: snap.shoulderMid, label: 'ShoulderMid', color: '#38bdf8' },
+            { pt: snap.hipMid, label: 'HipMid', color: '#38bdf8' },
+          ];
+    for (const { pt, label, color } of anchors) {
+      ctx.fillStyle = color;
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(mid.x, mid.y, 7.5, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+
+      if (moduleConfig.viewMode === 'SIDE_VIEW') {
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        if (isMirrored) {
+          ctx.scale(-1, 1);
+        }
+        ctx.font = '600 12px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(label, 12, 4);
+        ctx.restore();
+      }
     }
-  }, [engineState.latestSnapshot, engineState.latestEvaluation, moduleConfig, simulation.enabled]);
+  }, [
+    engineState.latestSnapshot,
+    engineState.latestEvaluation,
+    engineState.baseline,
+    moduleConfig,
+    simulation.enabled,
+    isMirrored,
+  ]);
 
   const activeStepIdx = SOP_STEPS.findIndex((s) => s.stage === engineState.stage);
   const unitStr = moduleConfig.unit === 'deg' ? '°' : ' cm';
@@ -257,6 +384,8 @@ export function LiveCameraOverlay({
       ? 10
       : moduleConfig.id === 'axialRotation'
       ? 85
+      : moduleConfig.id === 'extension_NE'
+      ? 80
       : 75;
   const simMin = moduleConfig.bilateral ? -simMax : 0;
 
@@ -313,11 +442,16 @@ export function LiveCameraOverlay({
       <div className="viewport-stage">
         <video
           ref={videoRef}
-          className={`viewport-video ${simulation.enabled ? 'viewport-video--hidden' : ''}`}
+          className={`viewport-video ${simulation.enabled ? 'viewport-video--hidden' : ''} ${
+            isMirrored ? 'viewport-mirrored' : ''
+          }`}
           playsInline
           muted
         />
-        <canvas ref={canvasRef} className="viewport-canvas" />
+        <canvas
+          ref={canvasRef}
+          className={`viewport-canvas ${isMirrored ? 'viewport-mirrored' : ''}`}
+        />
 
         {idlePaused ? (
           <div
@@ -597,6 +731,8 @@ export function LiveCameraOverlay({
               <span>
                 {moduleConfig.id === 'protractionRetraction'
                   ? 'Nodding Cheat:'
+                  : moduleConfig.id === 'flexion_EP'
+                  ? 'Shoulder Shift Cheat:'
                   : moduleConfig.id === 'sideFlexion'
                   ? 'Head Yaw Cheat:'
                   : moduleConfig.id === 'axialRotation'
@@ -604,7 +740,7 @@ export function LiveCameraOverlay({
                   : 'Neck Elongation Cheat:'}{' '}
                 <strong>
                   {simulation.secondaryCheatDeg}
-                  {moduleConfig.id === 'flexion' ? '%' : '°'}
+                  {moduleConfig.id === 'flexion' || moduleConfig.id === 'flexion_EP' ? '%' : '°'}
                 </strong>
               </span>
               <input

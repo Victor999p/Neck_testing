@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  LandmarkRollingSmoother,
-  SMOOTHING_WINDOW_FRAMES,
+  LandmarkOneEuroFilter,
   buildNeutralBaseline,
   computeKinematicsSnapshot,
 } from '../utils/kinematics.js';
@@ -52,7 +51,7 @@ export function useAssessmentEngine({
   const activeSideRef = useRef(initialSides[0]);
   const baselineRef = useRef(null);
   const bilateralRef = useRef({});
-  const smootherRef = useRef(new LandmarkRollingSmoother(SMOOTHING_WINDOW_FRAMES));
+  const smootherRef = useRef(new LandmarkOneEuroFilter());
   const calibrationStartRef = useRef(null);
   const calibrationSamplesRef = useRef([]);
   const alignStartRef = useRef(null);
@@ -249,7 +248,7 @@ export function useAssessmentEngine({
             `Calibrating neutral baseline… keep looking straight ahead (${remaining.toFixed(1)}s)`
           );
 
-          if (elapsed >= CALIBRATION_DURATION_MS && calibrationSamplesRef.current.length >= 10) {
+          if (elapsed >= CALIBRATION_DURATION_MS && calibrationSamplesRef.current.length >= 20) {
             const calibrated = buildNeutralBaseline(
               calibrationSamplesRef.current,
               subjectHeightCm
@@ -543,6 +542,26 @@ export function useAssessmentEngine({
         usedShoulderFallback: snapshot.framing.usedShoulderFallback,
         usedHipFallback: snapshot.framing.usedHipFallback,
         usedEyeFallbackForHead: snapshot.usedEyeFallbackForHead,
+        activeSideProfile: snapshot.nearEarIndex === 7 ? 'LEFT' : 'RIGHT',
+        rawAngleDeg: Number(snapshot.rawNeckGravityAngleDeg.toFixed(1)),
+        theta0Deg: activeBaseline ? Number(activeBaseline.theta0Deg.toFixed(1)) : 0,
+        deltaAngleDeg: activeBaseline
+          ? Number(
+              (snapshot.rawNeckGravityAngleDeg - activeBaseline.theta0Deg).toFixed(1)
+            )
+          : 0,
+        nearEar: {
+          x: Math.round(snapshot.nearEar.x),
+          y: Math.round(snapshot.nearEar.y),
+        },
+        nearShoulder: {
+          x: Math.round(snapshot.nearShoulder.x),
+          y: Math.round(snapshot.nearShoulder.y),
+        },
+        nearHip: {
+          x: Math.round(snapshot.nearHip.x),
+          y: Math.round(snapshot.nearHip.y),
+        },
         activeGuardrails: evaluation?.guardrails ?? [],
         extra: evaluation?.extraTelemetry ?? {},
       });
