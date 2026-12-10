@@ -43,9 +43,8 @@ This document compares **Before vs. After** across resource lifecycle management
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1.1** | `flexion.js` | Side (`90°`) | `relativeAngle = normalizeAngle180(neckAngle - trunkAngle)`; `flexionROM = facingSign * (relativeAngle_endpoint - relativeAngle_neutral)` | `≥ 60°` | `45° – < 60°` | `< 45°` |
 | **1.2** | `extension.js` | Side (`90°`) | `extensionROM = facingSign * (relativeAngle_neutral - relativeAngle_endpoint)` | `≥ 60°` | `45° – < 60°` | `< 45°` |
-| **1.3** | `protraction.js` | Side (`90°`) | `X_cm = facingSign * (x_nose[0] - x_shoulder_near) * videoWidth * pxToCm`; `protractionCm = X_protraction - X_neutral` | `> 7.0 cm` | `6.0 – 7.0 cm` | `< 6.0 cm` |
-| **1.4** | `retraction.js` | Side (`90°`) | `retractionCm = X_neutral - X_retraction` | `≥ 4.5 cm` | `3.0 – < 4.5 cm` | `< 3.0 cm` |
-| **2.1** | `sideFlexion.js` | Front (`0°`, L & R) | `correctedAngle = headAngle - shoulderAngle` (ears `7` & `8`, eye `2` & `5` fallback `< 0.60`); `sideFlexionROM = \|correctedAngle_endpoint - correctedAngle_neutral\|` | `≥ 45°` | `30° – < 45°` | `< 30°` |
+| **1.3** | `protractionRetraction.js` | Side (`90°`, Two-Phase) | `X_cm = facingSign * (x_nose[0] - x_shoulder_near) * videoWidth * pxToCm`; **Protraction:** `X_protraction - X_neutral`; **Retraction:** `X_neutral - X_retraction` | **P:** `> 7.0 cm` · **R:** `≥ 4.5 cm` | **P:** `6.0–7.0 cm` · **R:** `3.0–<4.5 cm` | **P:** `< 6.0 cm` · **R:** `< 3.0 cm` |
+| **2.1** | `sideFlexion.js` | Front (`0°`, L & R) | `v_head = earR - earL` (eye `2`/`5` fallback `< 0.60`); `v_shoulder = shR - shL`; `signedDelta = atan2(cross(v_shoulder, v_head), dot(v_shoulder, v_head)) - neutral`; clamped `[0°, 90°]` | `≥ 45°` | `30° – < 45°` | `< 30°` |
 | **2.2** | `axialRotation.js` | Front (`0°`, L & R) | 2D pixel distances `d_L`, `d_R` (smooth far-ear occlusion clamp when `visibility < 0.40`); `score = (d_R - d_L) / (d_R + d_L)`; `degLeft = clamp(90 * (score_end - score_neutral) / (1 - score_neutral), 0, 90)`; `degRight = clamp(90 * (score_neutral - score_end) / (1 + score_neutral), 0, 90)` | `≥ 75°` | `56° – < 75°` | `< 56°` |
 
 ---
@@ -61,14 +60,10 @@ This document compares **Before vs. After** across resource lifecycle management
 | **1.2 Extension** | Backward Trunk Lean | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your upper back straight"* |
 | **1.2 Extension** | Shoulder Shrug | `L_trunk` shift `> 8%` from neutral | *"Relax your shoulders downward"* |
 | **1.2 Extension** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
-| **1.3 Protraction** | Nodding Substitution | `\|neckAngle - neckAngle_neutral\| > 15°` | *"Slide your chin straight forward, do not nod"* |
-| **1.3 Protraction** | Forward Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your torso upright — do not lean forward"* |
-| **1.3 Protraction** | Scale / Distance Drift | `L_trunk` shift `> 12%` from neutral | *"Maintain a constant distance from the camera"* |
-| **1.3 Protraction** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
-| **1.4 Retraction** | Downward Nodding | `\|neckAngle - neckAngle_neutral\| > 15°` | *"Pull your head straight back into a gentle double chin, do not nod down"* |
-| **1.4 Retraction** | Backward Trunk Lean | `\|trunkAngle - trunkAngle_neutral\| > 10°` | *"Keep your torso upright — do not lean backward"* |
-| **1.4 Retraction** | Shoulder Shrug | Vertical shoulder shift or `L_trunk` shift `> 8%` | *"Relax your shoulders downward"* |
-| **1.4 Retraction** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` | *"Stay in full side view"* |
+| **1.3 Protraction & Retraction** | Nodding Substitution | `\|neckAngle - neckAngle_neutral\| > 15°` (both phases) | *"Slide your chin straight forward, do not nod"* / *"Pull your head straight back into a gentle chin tuck, do not nod down"* |
+| **1.3 Protraction & Retraction** | Trunk Sway | `\|trunkAngle - trunkAngle_neutral\| > 10°` (both phases) | *"Keep your torso upright — do not lean forward or backward"* |
+| **1.3 Protraction & Retraction** | Scale / Distance Drift | `L_trunk` shift `> 12%` from neutral (both phases) | *"Maintain a constant distance from the camera"* |
+| **1.3 Protraction & Retraction** | Lateral Alignment | `\|x_11 - x_12\| * videoWidth > 0.35 * L_trunk` (both phases) | *"Stay in full side view"* |
 | **2.1 Side Flexion** | Shoulder Hiking | Either shoulder Y hikes upward `> 8%` of torso length | *"Keep both shoulders down and relaxed"* |
 | **2.1 Side Flexion** | Lateral Trunk Lean | Hip-to-shoulder lateral tilt `> 8°` from vertical | *"Keep your torso upright"* |
 | **2.1 Side Flexion** | Head Yaw Substitution | Axial yaw delta `> 10°` | *"Tilt ear toward shoulder without turning your face"* |
@@ -79,6 +74,16 @@ This document compares **Before vs. After** across resource lifecycle management
 
 ---
 
-## 6. Pure JS & Scope Cleanup
+## 6. Unified Protraction & Retraction + Side Flexion Vector Angle Fix (v2.3.0)
+
+| Area | Before | After |
+| :--- | :--- | :--- |
+| **Protraction & Retraction** | Separate `protraction.js` and `retraction.js` modules requiring two separate 3s neutral calibrations | Merged into unified two-phase `protractionRetraction.js` (`1.3`) sharing one 3s `X_neutral`, locking `Protraction (cm)` then `Retraction (cm)` under shared nodding (`≤ 15°`), trunk sway (`≤ 10°`), and scale lock (`≤ 12%`) guardrails, and rendering both scores + badges in `OutcomeSummaryCard.jsx` |
+| **Side Flexion Vector Math** | `atan2` heading-angle subtraction (`headAngle - shoulderAngle`) could wrap near `180°` and output `48°` / `101.9°` at `±75°` | Uses denormalized 2D vectors `v_head = earR - earL` (or eyes `2`/`5`) and `v_shoulder = shR - shL` with `atan2(cross(v_shoulder, v_head), dot(v_shoulder, v_head))`, subtracts `neutralSignedAngle`, and clamps each side cleanly to `[0°, 90°]` |
+| **Pose Simulator Head Rigidity** | Frontal eyes and ears used non-rigid offsets around separate head center points | `nose (0)`, `left_eye (2)`, `right_eye (5)`, `left_ear (7)`, `right_ear (8)`, and mouth landmarks rotate rigidly around the neck pivot `(shoulderMidX, shoulderMidY)` by the exact `sideFlexionExcursionDeg` angle |
+
+---
+
+## 7. Pure JS & Scope Cleanup
 - Migrated all source files from TypeScript to pure JavaScript (`.js` / `.jsx`) with Vite (`vite.config.js`).
 - Removed all clinical stretch/exercise prescription components and academic research citations from source code, tests, and documentation; locked endpoints render `OutcomeSummaryCard.jsx` exclusively for ROM values, threshold classification, and calibration telemetry.

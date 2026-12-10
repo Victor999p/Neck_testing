@@ -303,18 +303,44 @@ export function ModuleWorkspace({
                   <h3>ROM Classification Cut-Offs</h3>
                 </div>
                 <div className="cutoff-table">
-                  <div className="cutoff-row cutoff-row--green">
-                    <span>Green Tier</span>
-                    <strong>{moduleConfig.cutoffs.greenLabel}</strong>
-                  </div>
-                  <div className="cutoff-row cutoff-row--yellow">
-                    <span>Yellow Tier</span>
-                    <strong>{moduleConfig.cutoffs.yellowLabel}</strong>
-                  </div>
-                  <div className="cutoff-row cutoff-row--red">
-                    <span>Red Tier</span>
-                    <strong>{moduleConfig.cutoffs.redLabel}</strong>
-                  </div>
+                  {moduleConfig.sideCutoffs ? (
+                    (moduleConfig.sides ?? []).map((side) => {
+                      const c = moduleConfig.sideCutoffs[side];
+                      const label = moduleConfig.sideLabels?.[side] ?? side;
+                      return (
+                        <div key={side} className="cutoff-phase-group">
+                          <span className="cutoff-phase-title">{label}</span>
+                          <div className="cutoff-row cutoff-row--green">
+                            <span>Green Tier</span>
+                            <strong>{c.greenLabel}</strong>
+                          </div>
+                          <div className="cutoff-row cutoff-row--yellow">
+                            <span>Yellow Tier</span>
+                            <strong>{c.yellowLabel}</strong>
+                          </div>
+                          <div className="cutoff-row cutoff-row--red">
+                            <span>Red Tier</span>
+                            <strong>{c.redLabel}</strong>
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <>
+                      <div className="cutoff-row cutoff-row--green">
+                        <span>Green Tier</span>
+                        <strong>{moduleConfig.cutoffs.greenLabel}</strong>
+                      </div>
+                      <div className="cutoff-row cutoff-row--yellow">
+                        <span>Yellow Tier</span>
+                        <strong>{moduleConfig.cutoffs.yellowLabel}</strong>
+                      </div>
+                      <div className="cutoff-row cutoff-row--red">
+                        <span>Red Tier</span>
+                        <strong>{moduleConfig.cutoffs.redLabel}</strong>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 

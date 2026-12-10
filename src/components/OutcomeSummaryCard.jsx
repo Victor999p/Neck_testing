@@ -44,27 +44,48 @@ export function OutcomeSummaryCard({
 
         <div className="outcome-metrics">
           {result.bilateralValues ? (
-            <div className="bilateral-result-grid">
-              {['LEFT', 'RIGHT'].map((side) => {
-                const m = result.bilateralValues?.[side];
-                return (
-                  <div key={side} className="bilateral-result-box">
-                    <span className="bilateral-result-box__side">{side} SIDE</span>
-                    <div className="bilateral-result-box__row">
-                      <strong>
-                        {m ? m.value.toFixed(1) : '--'}
-                        {unitStr}
-                      </strong>
-                      {m && (
-                        <span className={`tier-badge badge-${m.tier.toLowerCase()}`}>
-                          {m.tier}
-                        </span>
-                      )}
+            <>
+              <div className="bilateral-result-grid">
+                {(moduleConfig.sides ?? ['LEFT', 'RIGHT']).map((side) => {
+                  const m = result.bilateralValues?.[side];
+                  const sideTitle = moduleConfig.sideLabels?.[side]
+                    ? `${moduleConfig.sideLabels[side]} (${unitStr.trim()})`
+                    : `${side} SIDE`;
+                  return (
+                    <div key={side} className="bilateral-result-box">
+                      <span className="bilateral-result-box__side">{sideTitle}</span>
+                      <div className="bilateral-result-box__row">
+                        <strong>
+                          {m ? m.value.toFixed(1) : '--'}
+                          {unitStr}
+                        </strong>
+                        {m && (
+                          <span className={`tier-badge badge-${m.tier.toLowerCase()}`}>
+                            {m.tier}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+              {moduleConfig.sideCutoffs && (
+                <div className="side-cutoffs-legend">
+                  {(moduleConfig.sides ?? []).map((side) => {
+                    const c = moduleConfig.sideCutoffs[side];
+                    const label = moduleConfig.sideLabels?.[side] ?? side;
+                    return (
+                      <div key={side} className="side-cutoffs-legend__row">
+                        <strong>{label}:</strong>{' '}
+                        <span className="text-emerald">G {c.greenLabel}</span> ·{' '}
+                        <span className="text-amber">Y {c.yellowLabel}</span> ·{' '}
+                        <span className="text-red">R {c.redLabel}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           ) : (
             <div className="unilateral-result-row">
               <div className="big-score">

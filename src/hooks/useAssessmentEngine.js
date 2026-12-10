@@ -12,12 +12,15 @@ const OUT_OF_FRAME_RECALIBRATE_MS = 2500;
 const SCALE_DRIFT_RECALIBRATE_MS = 2000;
 const FACING_FLIP_RECALIBRATE_MS = 1000;
 
-function worstTier(a, b) {
+function worstTier(tiers) {
   const rank = { RED: 3, YELLOW: 2, GREEN: 1 };
-  if (!a && !b) return 'GREEN';
-  if (!a) return b;
-  if (!b) return a;
-  return rank[a] >= rank[b] ? a : b;
+  let worst = 'GREEN';
+  for (const t of tiers) {
+    if (t && (rank[t] ?? 0) > rank[worst]) {
+      worst = t;
+    }
+  }
+  return worst;
 }
 
 export function useAssessmentEngine({
@@ -26,8 +29,12 @@ export function useAssessmentEngine({
   autoAdvanceAlignment = true,
   onModuleComplete,
 }) {
+  const initialSides = moduleConfig.sides ?? ['LEFT', 'RIGHT'];
+  const firstSideRef = useRef(initialSides[0]);
+  firstSideRef.current = (moduleConfig.sides ?? ['LEFT', 'RIGHT'])[0];
+
   const [stage, setStage] = useState('IDLE_ALIGNMENT');
-  const [activeSide, setActiveSide] = useState('LEFT');
+  const [activeSide, setActiveSide] = useState(initialSides[0]);
   const [calibrationProgress, setCalibrationProgress] = useState(0);
   const [calibrationRemainingSec, setCalibrationRemainingSec] = useState(3.0);
   const [alignmentHoldProgress, setAlignmentHoldProgress] = useState(0);
@@ -42,7 +49,7 @@ export function useAssessmentEngine({
   const [autoRecalibrationNotice, setAutoRecalibrationNotice] = useState(null);
 
   const stageRef = useRef('IDLE_ALIGNMENT');
-  const activeSideRef = useRef('LEFT');
+  const activeSideRef = useRef(initialSides[0]);
   const baselineRef = useRef(null);
   const bilateralRef = useRef({});
   const smootherRef = useRef(new LandmarkRollingSmoother(SMOOTHING_WINDOW_FRAMES));
@@ -62,9 +69,10 @@ export function useAssessmentEngine({
   }, [onModuleComplete]);
 
   const resetAll = useCallback((notice) => {
+    const defaultSide = firstSideRef.current;
     smootherRef.current.reset();
     stageRef.current = 'IDLE_ALIGNMENT';
-    activeSideRef.current = 'LEFT';
+    activeSideRef.current = defaultSide;
     baselineRef.current = null;
     bilateralRef.current = {};
     calibrationStartRef.current = null;
@@ -78,7 +86,7 @@ export function useAssessmentEngine({
     awaitingReturnToNeutralRef.current = false;
 
     setStage('IDLE_ALIGNMENT');
-    setActiveSide('LEFT');
+    setActiveSide(defaultSide);
     setBaseline(null);
     setBilateralProgress({});
     setLockedResult(null);
@@ -117,6 +125,8 @@ export function useAssessmentEngine({
   const selectBilateralSide = useCallback(
     (side) => {
       if (!moduleConfig.bilateral) return;
+      const validSides = moduleConfig.sides ?? ['LEFT', 'RIGHT'];
+      if (!validSides.includes(side)) return;
       activeSideRef.current = side;
       dwellWindowRef.current = [];
       awaitingReturnToNeutralRef.current = false;
@@ -128,7 +138,7 @@ export function useAssessmentEngine({
         setLockedResult(null);
       }
     },
-    [moduleConfig.bilateral]
+    [moduleConfig.bilateral, moduleConfig.sides]
   );
 
   const retestWithSameBaseline = useCallback(() => {
@@ -136,14 +146,15 @@ export function useAssessmentEngine({
       resetAll();
       return;
     }
+    const defaultSide = firstSideRef.current;
     stageRef.current = 'ACTIVE_EXECUTION';
-    activeSideRef.current = 'LEFT';
+    activeSideRef.current = defaultSide;
     bilateralRef.current = {};
     dwellWindowRef.current = [];
     awaitingReturnToNeutralRef.current = false;
 
     setStage('ACTIVE_EXECUTION');
-    setActiveSide('LEFT');
+    setActiveSide(defaultSide);
     setBilateralProgress({});
     setLockedResult(null);
     setDwellProgress(0);
@@ -255,9 +266,11 @@ export function useAssessmentEngine({
             setStage('ACTIVE_EXECUTION');
             setCalibrationProgress(1);
             setCalibrationRemainingSec(0);
+            const activeLabel =
+              moduleConfig.sideLabels?.[activeSideRef.current] ?? activeSideRef.current;
             setStatusBanner(
               moduleConfig.bilateral
-                ? `Calibration locked. Perform ${activeSideRef.current} ${moduleConfig.shortName} and hold steady.`
+                ? `Calibration locked. Perform ${activeLabel} and hold steady.`
                 : `Calibration locked. Perform ${moduleConfig.shortName} and hold endpoint for 1.2s.`
             );
           }
@@ -335,16 +348,18 @@ export function useAssessmentEngine({
         };
 
         if (awaitingReturnToNeutralRef.current) {
+          const activeLabel =
+            moduleConfig.sideLabels?.[activeSideRef.current] ?? activeSideRef.current;
           if (evalResult.displayValue < moduleConfig.dwellConfig.minExcursionToLock * 0.65) {
             awaitingReturnToNeutralRef.current = false;
             setStatusBanner(
-              `Now perform ${activeSideRef.current} ${moduleConfig.shortName} and hold endpoint steadily.`
+              `Now perform ${activeLabel} and hold endpoint steadily.`
             );
           } else {
             dwellWindowRef.current = [];
             setDwellProgress(0);
             setStatusBanner(
-              `Return head to neutral center, then perform ${activeSideRef.current} ${moduleConfig.shortName}.`
+              `Return head to neutral center, then perform ${activeLabel}.`
             );
           }
         } else {
@@ -369,9 +384,11 @@ export function useAssessmentEngine({
             dwellWindowRef.current = [];
             dwellProg = 0;
             setDwellProgress(0);
+            const activeLabel =
+              moduleConfig.sideLabels?.[activeSideRef.current] ?? activeSideRef.current;
             setStatusBanner(
               moduleConfig.bilateral
-                ? `Perform ${activeSideRef.current} ${moduleConfig.shortName} smoothly to your endpoint`
+                ? `Perform ${activeLabel} smoothly to your endpoint`
                 : `Move smoothly into ${moduleConfig.shortName} and hold your endpoint`
             );
           } else {
@@ -414,10 +431,12 @@ export function useAssessmentEngine({
 
               if (spanMs >= durationMs && window.length >= 5) {
                 const lockedMean = Number((sumV / window.length).toFixed(1));
-                const lockedTier = moduleConfig.classifyTier(lockedMean);
+                const side = activeSideRef.current;
+                const lockedTier = moduleConfig.classifyTier(lockedMean, side);
+                const unitStr = moduleConfig.unit === 'deg' ? '°' : ' cm';
 
                 if (moduleConfig.bilateral) {
-                  const side = activeSideRef.current;
+                  const sides = moduleConfig.sides ?? ['LEFT', 'RIGHT'];
                   const updatedBilateral = {
                     ...bilateralRef.current,
                     [side]: {
@@ -431,33 +450,32 @@ export function useAssessmentEngine({
                   dwellWindowRef.current = [];
                   setDwellProgress(0);
 
-                  const otherSide = side === 'LEFT' ? 'RIGHT' : 'LEFT';
-                  if (!updatedBilateral[otherSide]) {
-                    activeSideRef.current = otherSide;
+                  const nextSide = sides.find((s) => !updatedBilateral[s]);
+                  if (nextSide) {
+                    const sideLabel = moduleConfig.sideLabels?.[side] ?? side;
+                    const nextLabel = moduleConfig.sideLabels?.[nextSide] ?? nextSide;
+                    activeSideRef.current = nextSide;
                     awaitingReturnToNeutralRef.current = true;
-                    setActiveSide(otherSide);
+                    setActiveSide(nextSide);
                     setStatusBanner(
-                      `${side} locked (${lockedMean}°). Return to neutral, then perform ${otherSide}.`
+                      `${sideLabel} locked (${lockedMean}${unitStr}). Return to neutral, then perform ${nextLabel}.`
                     );
                   } else {
-                    const leftVal = updatedBilateral.LEFT.value;
-                    const rightVal = updatedBilateral.RIGHT.value;
+                    const capturedValues = sides.map((s) => updatedBilateral[s].value);
+                    const capturedTiers = sides.map((s) => updatedBilateral[s].tier);
                     const result = {
                       exerciseId: moduleConfig.id,
                       completedAt: Date.now(),
                       unit: moduleConfig.unit,
-                      overallTier: worstTier(
-                        updatedBilateral.LEFT.tier,
-                        updatedBilateral.RIGHT.tier
-                      ),
+                      overallTier: worstTier(capturedTiers),
                       bilateralValues: updatedBilateral,
-                      peakValue: Math.min(leftVal, rightVal),
+                      peakValue: Math.min(...capturedValues),
                       baseline: currentBaseline,
                     };
                     stageRef.current = 'ENDPOINT_LOCKED';
                     setStage('ENDPOINT_LOCKED');
                     setLockedResult(result);
-                    setStatusBanner('Bilateral ROM assessment locked.');
+                    setStatusBanner('Two-phase ROM assessment locked.');
                     onModuleCompleteRef.current?.(result);
                   }
                 } else {

@@ -1,4 +1,4 @@
-import { normalizeAngle180 } from '../../utils/kinematics.js';
+import { clamp, normalizeAngle180 } from '../../utils/kinematics.js';
 
 function classifySideFlexion(deg) {
   if (deg >= 45) return 'GREEN';
@@ -14,6 +14,9 @@ export const sideFlexionModule = {
   subtitle: 'Lateral Bending — Left & Right (0° Front View)',
   viewMode: 'FRONT_VIEW',
   bilateral: true,
+  sides: ['LEFT', 'RIGHT'],
+  sideLabels: { LEFT: 'Left', RIGHT: 'Right' },
+  sideShortLabels: { LEFT: 'L', RIGHT: 'R' },
   unit: 'deg',
   instruction:
     'Facing the camera squarely at 1.0m–1.5m, tilt your ear toward your shoulder without raising your shoulder or rotating your face. Capture Left and Right sides.',
@@ -37,17 +40,17 @@ export const sideFlexionModule = {
   },
   classifyTier: classifySideFlexion,
   evaluate(snapshot, baseline, targetSide = 'LEFT') {
-    const rawDelta = normalizeAngle180(
-      snapshot.correctedHeadAngleDeg - baseline.correctedHeadAngleNeutral
+    const signedDelta = normalizeAngle180(
+      snapshot.headShoulderSignedAngleDeg - baseline.correctedHeadAngleNeutral
     );
-    const signedLeftBend = snapshot.frontPolarity * rawDelta;
+    const degLeft = clamp(signedDelta, 0, 90);
+    const degRight = clamp(-signedDelta, 0, 90);
 
     const detectedDirection =
-      signedLeftBend > 5 ? 'LEFT' : signedLeftBend < -5 ? 'RIGHT' : 'NEUTRAL';
+      degLeft > 5 ? 'LEFT' : degRight > 5 ? 'RIGHT' : 'NEUTRAL';
 
-    const sideFlexionROM =
-      targetSide === 'LEFT' ? signedLeftBend : -signedLeftBend;
-    const displayValue = Math.max(0, sideFlexionROM);
+    const sideFlexionROM = targetSide === 'LEFT' ? degLeft : degRight;
+    const displayValue = sideFlexionROM;
 
     const guardrails = [];
 
@@ -112,7 +115,9 @@ export const sideFlexionModule = {
       detectedDirection,
       extraTelemetry: {
         targetSide,
-        signedLeftBendDeg: Number(signedLeftBend.toFixed(1)),
+        signedDeltaDeg: Number(signedDelta.toFixed(1)),
+        degLeft: Number(degLeft.toFixed(1)),
+        degRight: Number(degRight.toFixed(1)),
         shoulderHikePct: Number((Math.max(0, maxHikeRatio) * 100).toFixed(1)),
         lateralTrunkTiltDeg: Number(snapshot.lateralTrunkTiltDeg.toFixed(1)),
         axialYawDeltaDeg: Number(yawDelta.toFixed(1)),

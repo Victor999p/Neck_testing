@@ -14,6 +14,9 @@ export const axialRotationModule = {
   subtitle: 'Left & Right Head Turn (0° Front View)',
   viewMode: 'FRONT_VIEW',
   bilateral: true,
+  sides: ['LEFT', 'RIGHT'],
+  sideLabels: { LEFT: 'Left', RIGHT: 'Right' },
+  sideShortLabels: { LEFT: 'L', RIGHT: 'R' },
   unit: 'deg',
   instruction:
     'Facing the camera squarely at 1.0m–1.5m with shoulders locked forward, smoothly turn your head horizontally without side-bending. Capture Left and Right rotation.',

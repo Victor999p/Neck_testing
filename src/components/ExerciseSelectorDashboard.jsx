@@ -8,7 +8,7 @@ import {
   Ruler,
   Sliders,
 } from 'lucide-react';
-import { EXERCISE_MODULES } from '../modules/exercises/index.js';
+import { EXERCISE_MAP, EXERCISE_MODULES } from '../modules/exercises/index.js';
 
 function tierBadgeClass(tier) {
   if (tier === 'GREEN') return 'badge-green';
@@ -19,11 +19,16 @@ function tierBadgeClass(tier) {
 function formatResultSummary(result) {
   const unitStr = result.unit === 'deg' ? '°' : ' cm';
   if (result.bilateralValues) {
-    const l = result.bilateralValues.LEFT?.value;
-    const r = result.bilateralValues.RIGHT?.value;
-    return `L ${l !== undefined ? l.toFixed(1) : '--'}${unitStr} · R ${
-      r !== undefined ? r.toFixed(1) : '--'
-    }${unitStr}`;
+    const mod = EXERCISE_MAP[result.exerciseId];
+    const sides = mod?.sides ?? Object.keys(result.bilateralValues);
+    const shortLabels = mod?.sideShortLabels ?? {};
+    return sides
+      .map((s) => {
+        const val = result.bilateralValues[s]?.value;
+        const prefix = shortLabels[s] ?? s[0];
+        return `${prefix} ${val !== undefined ? val.toFixed(1) : '--'}${unitStr}`;
+      })
+      .join(' · ');
   }
   return `${(result.singleValue ?? result.peakValue).toFixed(1)}${unitStr}`;
 }
@@ -69,9 +74,31 @@ export function ExerciseSelectorDashboard({
         <p className="module-card__subtitle">{mod.subtitle}</p>
 
         <div className="cutoff-pills">
-          <span className="cutoff-pill cutoff-pill--green">G: {mod.cutoffs.greenLabel}</span>
-          <span className="cutoff-pill cutoff-pill--yellow">Y: {mod.cutoffs.yellowLabel}</span>
-          <span className="cutoff-pill cutoff-pill--red">R: {mod.cutoffs.redLabel}</span>
+          {mod.sideCutoffs ? (
+            (mod.sides ?? []).map((side) => {
+              const c = mod.sideCutoffs[side];
+              const short = mod.sideShortLabels?.[side] ?? side[0];
+              return (
+                <React.Fragment key={side}>
+                  <span className="cutoff-pill cutoff-pill--green">
+                    {short} G: {c.greenLabel}
+                  </span>
+                  <span className="cutoff-pill cutoff-pill--yellow">
+                    {short} Y: {c.yellowLabel}
+                  </span>
+                  <span className="cutoff-pill cutoff-pill--red">
+                    {short} R: {c.redLabel}
+                  </span>
+                </React.Fragment>
+              );
+            })
+          ) : (
+            <>
+              <span className="cutoff-pill cutoff-pill--green">G: {mod.cutoffs.greenLabel}</span>
+              <span className="cutoff-pill cutoff-pill--yellow">Y: {mod.cutoffs.yellowLabel}</span>
+              <span className="cutoff-pill cutoff-pill--red">R: {mod.cutoffs.redLabel}</span>
+            </>
+          )}
         </div>
 
         <div className="module-card__footer">
@@ -164,9 +191,9 @@ export function ExerciseSelectorDashboard({
         <div className="module-group__header">
           <Eye size={16} className="text-sky" />
           <h2>Side-View Modules (Sagittal Plane · 90° Profile)</h2>
-          <span className="group-tag">4 Independent Modules</span>
+          <span className="group-tag">3 Independent Modules</span>
         </div>
-        <div className="module-grid">{sideViewModules.map(renderCard)}</div>
+        <div className="module-grid module-grid--three">{sideViewModules.map(renderCard)}</div>
       </section>
 
       <section className="module-group">

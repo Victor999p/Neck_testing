@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildNeutralBaseline,
   computeKinematicsSnapshot,
+  LandmarkRollingSmoother,
+  signedAngleBetweenDeg,
   UPPER_BODY_HEIGHT_RATIO,
 } from '../../../utils/kinematics.js';
 import {
@@ -13,8 +15,7 @@ import {
   EXERCISE_MODULES,
   extensionModule,
   flexionModule,
-  protractionModule,
-  retractionModule,
+  protractionRetractionModule,
   sideFlexionModule,
 } from '../index.js';
 import {
@@ -120,45 +121,169 @@ describe('dresio-pose-js — Head-to-Hip Kinematics, Guardrails & ROM Scoring', 
     expect(leanCheat.evaluation.guardrails.some((g) => g.id === 'backward_trunk_lean')).toBe(true);
   });
 
-  it('Protraction (1.3): Head-to-Hip cm calibration, cut-offs, nodding & scale lock guardrails', () => {
-    const green8 = runSimulatedEval(protractionModule, { excursion: 8.0 });
-    expect(green8.evaluation.displayValue).toBeCloseTo(8.0, 0);
-    expect(green8.evaluation.tier).toBe('GREEN');
-
-    expect(runSimulatedEval(protractionModule, { excursion: 6.5 }).evaluation.tier).toBe('YELLOW');
-    expect(runSimulatedEval(protractionModule, { excursion: 4.0 }).evaluation.tier).toBe('RED');
+  it('Protraction & Retraction (1.3): unified two-phase cm calibration, cut-offs, and shared guardrails', () => {
+    const pro8 = runSimulatedEval(protractionRetractionModule, { excursion: 8.0 }, 'PROTRACTION');
+    expect(pro8.evaluation.displayValue).toBeCloseTo(8.0, 0);
+    expect(pro8.evaluation.tier).toBe('GREEN');
+    expect(pro8.evaluation.isValidFrame).toBe(true);
 
     expect(
-      runSimulatedEval(protractionModule, { excursion: 7.5, secondaryCheatDeg: 18 }).evaluation.guardrails.some(
-        (g) => g.id === 'nodding_substitution'
-      )
+      runSimulatedEval(protractionRetractionModule, { excursion: 6.5 }, 'PROTRACTION').evaluation.tier
+    ).toBe('YELLOW');
+    expect(
+      runSimulatedEval(protractionRetractionModule, { excursion: 4.0 }, 'PROTRACTION').evaluation.tier
+    ).toBe('RED');
+
+    // Retraction phase uses negative excursion from same shared X_neutral
+    const ret5 = runSimulatedEval(protractionRetractionModule, { excursion: -5.0 }, 'RETRACTION');
+    expect(ret5.evaluation.displayValue).toBeCloseTo(5.0, 0);
+    expect(ret5.evaluation.tier).toBe('GREEN');
+    expect(ret5.evaluation.isValidFrame).toBe(true);
+    // Protraction side reads 0 during retraction and vice versa
+    expect(
+      runSimulatedEval(protractionRetractionModule, { excursion: -5.0 }, 'PROTRACTION').evaluation
+        .displayValue
+    ).toBe(0);
+    expect(
+      runSimulatedEval(protractionRetractionModule, { excursion: 8.0 }, 'RETRACTION').evaluation
+        .displayValue
+    ).toBe(0);
+
+    expect(
+      runSimulatedEval(protractionRetractionModule, { excursion: -3.5 }, 'RETRACTION').evaluation
+        .tier
+    ).toBe('YELLOW');
+    expect(
+      runSimulatedEval(protractionRetractionModule, { excursion: -2.0 }, 'RETRACTION').evaluation
+        .tier
+    ).toBe('RED');
+
+    // Shared guardrails across both phases
+    expect(
+      runSimulatedEval(
+        protractionRetractionModule,
+        { excursion: 7.5, secondaryCheatDeg: 18 },
+        'PROTRACTION'
+      ).evaluation.guardrails.some((g) => g.id === 'nodding_substitution')
     ).toBe(true);
     expect(
-      runSimulatedEval(protractionModule, { excursion: 7.5, scaleDriftPct: 16 }).evaluation.guardrails.some(
-        (g) => g.id === 'camera_scale_lock'
-      )
+      runSimulatedEval(
+        protractionRetractionModule,
+        { excursion: -4.5, secondaryCheatDeg: 19 },
+        'RETRACTION'
+      ).evaluation.guardrails.some((g) => g.id === 'nodding_substitution')
+    ).toBe(true);
+    expect(
+      runSimulatedEval(
+        protractionRetractionModule,
+        { excursion: 7.5, scaleDriftPct: 16 },
+        'PROTRACTION'
+      ).evaluation.guardrails.some((g) => g.id === 'camera_scale_lock')
+    ).toBe(true);
+    expect(
+      runSimulatedEval(
+        protractionRetractionModule,
+        { excursion: -4.0, trunkLeanDeg: 14 },
+        'RETRACTION'
+      ).evaluation.guardrails.some((g) => g.id === 'trunk_sway')
     ).toBe(true);
   });
 
-  it('Retraction (1.4): Head-to-Hip cm measurement, cut-offs, and guardrails', () => {
-    const green5 = runSimulatedEval(retractionModule, { excursion: 5.0 });
-    expect(green5.evaluation.displayValue).toBeCloseTo(5.0, 0);
-    expect(green5.evaluation.tier).toBe('GREEN');
+  it('signedAngleBetweenDeg: wrap-free signed angle across ±75° and near-antiparallel vectors', () => {
+    const vRef = { x: -1, y: 0 };
+    const rot75 = { x: -Math.cos((75 * Math.PI) / 180), y: -Math.sin((75 * Math.PI) / 180) };
+    const rotNeg75 = { x: -Math.cos((-75 * Math.PI) / 180), y: -Math.sin((-75 * Math.PI) / 180) };
+    expect(signedAngleBetweenDeg(vRef, rot75)).toBeCloseTo(75, 4);
+    expect(signedAngleBetweenDeg(vRef, rotNeg75)).toBeCloseTo(-75, 4);
 
-    expect(runSimulatedEval(retractionModule, { excursion: 3.5 }).evaluation.tier).toBe('YELLOW');
-    expect(runSimulatedEval(retractionModule, { excursion: 2.0 }).evaluation.tier).toBe('RED');
-
-    expect(
-      runSimulatedEval(retractionModule, { excursion: 4.5, secondaryCheatDeg: 19 }).evaluation.guardrails.some(
-        (g) => g.id === 'downward_nodding'
-      )
-    ).toBe(true);
+    // Near-antiparallel stays cleanly within [-180, 180]
+    const almostAnti = { x: 1, y: 0.01 };
+    const ang = signedAngleBetweenDeg(vRef, almostAnti);
+    expect(ang).toBeGreaterThanOrEqual(-180);
+    expect(ang).toBeLessThanOrEqual(180);
   });
 
-  it('Side Flexion (2.1): bilateral Left/Right tracking & guardrails', () => {
-    const left48 = runSimulatedEval(sideFlexionModule, { excursion: 48 }, 'LEFT');
-    expect(left48.evaluation.displayValue).toBeCloseTo(48, 0);
-    expect(left48.evaluation.tier).toBe('GREEN');
+  it('Side Flexion (2.1): rigid head ±45°/±75° single-frame, smoothed, sweep, & guardrails', () => {
+    for (const [ex, side, expectedTier] of [
+      [45, 'LEFT', 'GREEN'],
+      [75, 'LEFT', 'GREEN'],
+      [-45, 'RIGHT', 'GREEN'],
+      [-75, 'RIGHT', 'GREEN'],
+    ]) {
+      const opposite = side === 'LEFT' ? 'RIGHT' : 'LEFT';
+      const res = runSimulatedEval(sideFlexionModule, { excursion: ex }, side);
+      expect(res.evaluation.displayValue).toBeCloseTo(Math.abs(ex), 1);
+      expect(res.evaluation.tier).toBe(expectedTier);
+      expect(res.evaluation.isValidFrame).toBe(true);
+
+      const oppRes = runSimulatedEval(sideFlexionModule, { excursion: ex }, opposite);
+      expect(oppRes.evaluation.displayValue).toBe(0);
+
+      // 20 identical frames through LandmarkRollingSmoother
+      const smoother = new LandmarkRollingSmoother(12);
+      const neutralCtrl = { ...DEFAULT_SIMULATION_CONTROLS, enabled: true };
+      let nSnap = null;
+      for (let i = 0; i < 15; i++) {
+        nSnap = computeKinematicsSnapshot(
+          generateSimulatedLandmarks('sideFlexion', 'FRONT_VIEW', neutralCtrl, 170),
+          1280,
+          720,
+          'FRONT_VIEW',
+          i * 33,
+          smoother
+        );
+      }
+      const baseline = buildNeutralBaseline([nSnap], 170);
+
+      let testSnap = null;
+      for (let i = 0; i < 20; i++) {
+        testSnap = computeKinematicsSnapshot(
+          generateSimulatedLandmarks('sideFlexion', 'FRONT_VIEW', { ...neutralCtrl, excursion: ex }, 170),
+          1280,
+          720,
+          'FRONT_VIEW',
+          1000 + i * 33,
+          smoother
+        );
+      }
+      const smoothedEval = sideFlexionModule.evaluate(testSnap, baseline, side);
+      const smoothedOppEval = sideFlexionModule.evaluate(testSnap, baseline, opposite);
+      expect(smoothedEval.displayValue).toBeCloseTo(Math.abs(ex), 0.5);
+      expect(smoothedOppEval.displayValue).toBe(0);
+    }
+
+    // Sweep 0 -> +75 -> 0 -> -75 in 5° steps through smoother: always in [0, 90]
+    const sweepSmoother = new LandmarkRollingSmoother(12);
+    const baseCtrl = { ...DEFAULT_SIMULATION_CONTROLS, enabled: true };
+    const nSnap = computeKinematicsSnapshot(
+      generateSimulatedLandmarks('sideFlexion', 'FRONT_VIEW', baseCtrl, 170),
+      1280,
+      720,
+      'FRONT_VIEW',
+      0,
+      sweepSmoother
+    );
+    const sweepBaseline = buildNeutralBaseline([nSnap], 170);
+    const steps = [];
+    for (let a = 0; a <= 75; a += 5) steps.push(a);
+    for (let a = 70; a >= -75; a -= 5) steps.push(a);
+
+    steps.forEach((a, idx) => {
+      const snap = computeKinematicsSnapshot(
+        generateSimulatedLandmarks('sideFlexion', 'FRONT_VIEW', { ...baseCtrl, excursion: a }, 170),
+        1280,
+        720,
+        'FRONT_VIEW',
+        (idx + 1) * 33,
+        sweepSmoother
+      );
+      const evL = sideFlexionModule.evaluate(snap, sweepBaseline, 'LEFT');
+      const evR = sideFlexionModule.evaluate(snap, sweepBaseline, 'RIGHT');
+      expect(evL.displayValue).toBeGreaterThanOrEqual(0);
+      expect(evL.displayValue).toBeLessThanOrEqual(90);
+      expect(evR.displayValue).toBeGreaterThanOrEqual(0);
+      expect(evR.displayValue).toBeLessThanOrEqual(90);
+    });
 
     const right25 = runSimulatedEval(sideFlexionModule, { excursion: -25 }, 'RIGHT');
     expect(right25.evaluation.displayValue).toBeCloseTo(25, 0);

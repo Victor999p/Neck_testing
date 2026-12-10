@@ -6,43 +6,84 @@ function classifyProtraction(cm) {
   return 'RED';
 }
 
-export const protractionModule = {
-  id: 'protraction',
+function classifyRetraction(cm) {
+  if (cm >= 4.5) return 'GREEN';
+  if (cm >= 3.0) return 'YELLOW';
+  return 'RED';
+}
+
+function classifyPhase(cm, side = 'PROTRACTION') {
+  return side === 'RETRACTION' ? classifyRetraction(cm) : classifyProtraction(cm);
+}
+
+export const protractionRetractionModule = {
+  id: 'protractionRetraction',
   code: '1.3',
-  name: 'Cervical Protraction',
-  shortName: 'Protraction',
-  subtitle: 'Forward Head Translation (cm · 90° Side View)',
+  name: 'Cervical Protraction & Retraction',
+  shortName: 'Protraction & Retraction',
+  subtitle: 'Sagittal Translation · Two-Phase (cm · 90° Side View)',
   viewMode: 'SIDE_VIEW',
-  bilateral: false,
+  bilateral: true,
+  sides: ['PROTRACTION', 'RETRACTION'],
+  sideLabels: {
+    PROTRACTION: 'Protraction',
+    RETRACTION: 'Retraction',
+  },
+  sideShortLabels: {
+    PROTRACTION: 'P',
+    RETRACTION: 'R',
+  },
   unit: 'cm',
   instruction:
-    'Keeping your eyes level and torso upright, glide your chin straight forward horizontally and hold steadily for 1.2 seconds.',
+    'Share one 3-second neutral calibration (X_neutral). First glide your chin straight forward for Protraction (hold 1.2s), return briefly toward neutral, then glide straight backward into a chin tuck for Retraction (hold 1.2s).',
   setupCues: [
     'Set subject height (cm) before calibration (upperBodyCm = height × 0.48)',
     'Position 1.0m–1.5m from the camera in a 90° side profile (Head-to-Hip in frame)',
-    'Translate straight forward without nodding up or down',
+    'Phase 1: 3s Neutral (X_neutral) → Phase 2: Forward Protraction → Phase 3: Backward Retraction',
   ],
   cutoffs: {
     greenMin: 7.0,
     yellowMin: 6.0,
-    greenLabel: '> 7.0 cm',
-    yellowLabel: '6.0 – 7.0 cm',
-    redLabel: '< 6.0 cm',
+    greenLabel: 'P > 7.0 · R ≥ 4.5 cm',
+    yellowLabel: 'P 6.0–7.0 · R 3.0–<4.5 cm',
+    redLabel: 'P < 6.0 · R < 3.0 cm',
+  },
+  sideCutoffs: {
+    PROTRACTION: {
+      greenLabel: '> 7.0 cm',
+      yellowLabel: '6.0 – 7.0 cm',
+      redLabel: '< 6.0 cm',
+    },
+    RETRACTION: {
+      greenLabel: '≥ 4.5 cm',
+      yellowLabel: '3.0 – < 4.5 cm',
+      redLabel: '< 3.0 cm',
+    },
   },
   dwellConfig: {
     durationMs: 1200,
     maxVariance: 0.5,
     minExcursionToLock: 1.0,
   },
-  classifyTier: classifyProtraction,
-  evaluate(snapshot, baseline) {
+  classifyTier: classifyPhase,
+  evaluate(snapshot, baseline, targetSide = 'PROTRACTION') {
     const xCm = snapshot.xNoseToShoulderPx * baseline.pxToCm;
     const protractionCm = xCm - baseline.xCmNeutral;
-    const displayValue = Math.max(0, protractionCm);
+    const retractionCm = baseline.xCmNeutral - xCm;
+
+    const activeMetric = targetSide === 'RETRACTION' ? retractionCm : protractionCm;
+    const displayValue = Math.max(0, activeMetric);
+
+    const detectedDirection =
+      protractionCm > 0.8
+        ? 'PROTRACTION'
+        : retractionCm > 0.8
+        ? 'RETRACTION'
+        : 'NEUTRAL';
 
     const guardrails = [];
 
-    // 1. Nodding Substitution Guard: neckAngle shifts > 15° from neutral
+    // 1. Shared Nodding Substitution Guard: |neckAngle - neckAngle_neutral| > 15°
     const neckPitchDelta = Math.abs(
       normalizeAngle180(snapshot.neckAngleDeg - baseline.neckAngleNeutral)
     );
@@ -50,7 +91,10 @@ export const protractionModule = {
       guardrails.push({
         id: 'nodding_substitution',
         label: 'Nodding Substitution',
-        message: 'Slide your chin straight forward, do not nod',
+        message:
+          targetSide === 'RETRACTION'
+            ? 'Pull your head straight back into a gentle chin tuck, do not nod down'
+            : 'Slide your chin straight forward, do not nod',
         severity: 'reject',
         measuredValue: Number(neckPitchDelta.toFixed(1)),
         threshold: 15,
@@ -59,15 +103,15 @@ export const protractionModule = {
       });
     }
 
-    // 2. Forward Trunk Sway Guard: |trunkAngle - trunkAngle_neutral| > 10°
+    // 2. Shared Trunk Sway Guard: |trunkAngle - trunkAngle_neutral| > 10°
     const trunkDelta = Math.abs(
       normalizeAngle180(snapshot.trunkAngleDeg - baseline.trunkAngleNeutral)
     );
     if (trunkDelta > 10) {
       guardrails.push({
-        id: 'forward_trunk_sway',
-        label: 'Forward Trunk Sway',
-        message: 'Keep your torso upright — do not lean forward',
+        id: 'trunk_sway',
+        label: 'Trunk Sway',
+        message: 'Keep your torso upright — do not lean forward or backward',
         severity: 'reject',
         measuredValue: Number(trunkDelta.toFixed(1)),
         threshold: 10,
@@ -76,7 +120,7 @@ export const protractionModule = {
       });
     }
 
-    // 3. Camera Distance / Scale Lock: trunk pixel length changes > 12%
+    // 3. Shared Camera Scale Lock: trunk pixel length changes > 12%
     const scaleDriftRatio =
       Math.abs(snapshot.trunkLengthPx - baseline.trunkLengthNeutralPx) /
       baseline.trunkLengthNeutralPx;
@@ -93,7 +137,7 @@ export const protractionModule = {
       });
     }
 
-    // 4. Lateral Alignment Guard
+    // 4. Lateral Alignment Guard: |x_11 - x_12| * videoWidth <= 0.35 * L_trunk
     const spreadRatio = snapshot.shoulderXSpreadPx / snapshot.trunkLengthPx;
     if (spreadRatio > 0.35) {
       guardrails.push({
@@ -109,15 +153,19 @@ export const protractionModule = {
     }
 
     return {
-      primaryMetric: protractionCm,
+      primaryMetric: activeMetric,
       displayValue,
       unit: 'cm',
-      tier: classifyProtraction(displayValue),
+      tier: classifyPhase(displayValue, targetSide),
       guardrails,
       isValidFrame: guardrails.length === 0,
+      detectedDirection,
       extraTelemetry: {
+        targetSide,
         xCm: Number(xCm.toFixed(2)),
         xCmNeutral: Number(baseline.xCmNeutral.toFixed(2)),
+        protractionCm: Number(protractionCm.toFixed(2)),
+        retractionCm: Number(retractionCm.toFixed(2)),
         neckPitchDeltaDeg: Number(neckPitchDelta.toFixed(1)),
         trunkDeltaDeg: Number(trunkDelta.toFixed(1)),
         scaleDriftPct: Number((scaleDriftRatio * 100).toFixed(1)),

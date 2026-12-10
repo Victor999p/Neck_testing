@@ -320,6 +320,10 @@ code,
   gap: 16px;
 }
 
+.module-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .module-grid--two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1377,6 +1381,34 @@ code,
   font-size: 1.45rem;
 }
 
+.cutoff-phase-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.cutoff-phase-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.side-cutoffs-legend {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.side-cutoffs-legend__row strong {
+  color: var(--text);
+}
+
 .cutoff-summary-block {
   margin-top: 14px;
   padding: 12px 14px;
@@ -1430,6 +1462,7 @@ code,
     padding: 14px;
   }
   .module-grid,
+  .module-grid--three,
   .module-grid--two,
   .sim-sliders {
     grid-template-columns: 1fr;

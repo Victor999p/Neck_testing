@@ -70,11 +70,8 @@ export function generateSimulatedLandmarks(
       neckLen = baseNeckLenPx * (1 + controls.secondaryCheatDeg / 100);
     } else if (exerciseId === 'extension') {
       neckOffsetDeg = -sign * controls.excursion;
-    } else if (exerciseId === 'protraction') {
+    } else if (exerciseId === 'protractionRetraction') {
       extraForwardPx = sign * controls.excursion * pxPerCm;
-      neckOffsetDeg = sign * controls.secondaryCheatDeg;
-    } else if (exerciseId === 'retraction') {
-      extraForwardPx = -sign * controls.excursion * pxPerCm;
       neckOffsetDeg = sign * controls.secondaryCheatDeg;
     }
 
@@ -136,9 +133,8 @@ export function generateSimulatedLandmarks(
     const rightShoulderX = shoulderMidX - shoulderHalfW;
     const rightShoulderY = shoulderMidY;
 
-    const headCenterX = shoulderMidX;
-    const headCenterY = shoulderMidY - baseNeckLenPx;
     const earHalfW = baseHeadToHipPx * 0.13;
+    const eyeHalfW = earHalfW * 0.45;
 
     let headRollDeg = 0;
     let yawDeg = 0;
@@ -151,39 +147,37 @@ export function generateSimulatedLandmarks(
       headRollDeg = controls.secondaryCheatDeg;
     }
 
+    // Rigid-body head rotation around neck pivot (shoulderMidX, shoulderMidY)
     const rollRad = (headRollDeg * Math.PI) / 180;
-    const leftEarX = headCenterX + Math.cos(rollRad) * earHalfW;
-    const leftEarY = headCenterY + Math.sin(rollRad) * earHalfW;
-    const rightEarX = headCenterX - Math.cos(rollRad) * earHalfW;
-    const rightEarY = headCenterY - Math.sin(rollRad) * earHalfW;
+    const cosR = Math.cos(rollRad);
+    const sinR = Math.sin(rollRad);
+    const rotateHeadOffset = (dx, dy) => ({
+      x: shoulderMidX + dx * cosR - dy * sinR,
+      y: shoulderMidY + dx * sinR + dy * cosR,
+    });
 
     const normalizedYaw = Math.max(-0.98, Math.min(0.98, yawDeg / 90));
     const noseOffsetX = normalizedYaw * earHalfW;
-    const noseX = headCenterX + noseOffsetX * Math.cos(rollRad);
-    const noseY = headCenterY + noseOffsetX * Math.sin(rollRad);
+
+    const nosePt = rotateHeadOffset(noseOffsetX, -baseNeckLenPx);
+    const leftEyePt = rotateHeadOffset(eyeHalfW, -baseNeckLenPx - 14);
+    const rightEyePt = rotateHeadOffset(-eyeHalfW, -baseNeckLenPx - 14);
+    const leftEarPt = rotateHeadOffset(earHalfW, -baseNeckLenPx);
+    const rightEarPt = rotateHeadOffset(-earHalfW, -baseNeckLenPx);
+    const mouthLeftPt = rotateHeadOffset(noseOffsetX + 14, -baseNeckLenPx + 18);
+    const mouthRightPt = rotateHeadOffset(noseOffsetX - 14, -baseNeckLenPx + 18);
 
     // Simulate realistic far-ear visibility drop (< 0.40) at deep axial rotation (> 74°)
     const leftEarVis = yawDeg > 70 ? Math.max(0.18, 0.7 - (yawDeg - 70) * 0.05) : 0.95;
     const rightEarVis = yawDeg < -70 ? Math.max(0.18, 0.7 - (-yawDeg - 70) * 0.05) : 0.95;
 
-    const eyeHalfW = earHalfW * 0.45;
-    setPx(LM.NOSE, noseX, noseY, 0.98);
-    setPx(
-      LM.LEFT_EYE,
-      headCenterX + eyeHalfW * Math.cos(rollRad),
-      headCenterY - 14 + eyeHalfW * Math.sin(rollRad),
-      0.95
-    );
-    setPx(
-      LM.RIGHT_EYE,
-      headCenterX - eyeHalfW * Math.cos(rollRad),
-      headCenterY - 14 - eyeHalfW * Math.sin(rollRad),
-      0.95
-    );
-    setPx(LM.LEFT_EAR, leftEarX, leftEarY, leftEarVis);
-    setPx(LM.RIGHT_EAR, rightEarX, rightEarY, rightEarVis);
-    setPx(LM.MOUTH_LEFT, noseX + 14, noseY + 18, 0.92);
-    setPx(LM.MOUTH_RIGHT, noseX - 14, noseY + 18, 0.92);
+    setPx(LM.NOSE, nosePt.x, nosePt.y, 0.98);
+    setPx(LM.LEFT_EYE, leftEyePt.x, leftEyePt.y, 0.95);
+    setPx(LM.RIGHT_EYE, rightEyePt.x, rightEyePt.y, 0.95);
+    setPx(LM.LEFT_EAR, leftEarPt.x, leftEarPt.y, leftEarVis);
+    setPx(LM.RIGHT_EAR, rightEarPt.x, rightEarPt.y, rightEarVis);
+    setPx(LM.MOUTH_LEFT, mouthLeftPt.x, mouthLeftPt.y, 0.92);
+    setPx(LM.MOUTH_RIGHT, mouthRightPt.x, mouthRightPt.y, 0.92);
 
     setPx(LM.LEFT_SHOULDER, leftShoulderX, leftShoulderY, 0.97);
     setPx(LM.RIGHT_SHOULDER, rightShoulderX, rightShoulderY, 0.97);

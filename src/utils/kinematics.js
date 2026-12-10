@@ -28,6 +28,18 @@ export function euclideanDistance(a, b) {
   return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
+export function cross2(a, b) {
+  return a.x * b.y - a.y * b.x;
+}
+
+export function dot2(a, b) {
+  return a.x * b.x + a.y * b.y;
+}
+
+export function signedAngleBetweenDeg(vRef, v) {
+  return radToDeg(Math.atan2(cross2(vRef, v), dot2(vRef, v)));
+}
+
 export function midpoint(a, b) {
   return {
     x: (a.x + b.x) / 2,
@@ -382,7 +394,16 @@ export function computeKinematicsSnapshot(
   const shoulderAngleDeg = radToDeg(
     Math.atan2(rightShoulder.y - leftShoulder.y, rightShoulder.x - leftShoulder.x)
   );
-  const correctedHeadAngleDeg = normalizeAngle180(headAngleDeg - shoulderAngleDeg);
+  const vHead = {
+    x: headRightPt.x - headLeftPt.x,
+    y: headRightPt.y - headLeftPt.y,
+  };
+  const vShoulder = {
+    x: rightShoulder.x - leftShoulder.x,
+    y: rightShoulder.y - leftShoulder.y,
+  };
+  const headShoulderSignedAngleDeg = signedAngleBetweenDeg(vShoulder, vHead);
+  const correctedHeadAngleDeg = headShoulderSignedAngleDeg;
   const frontPolarity = headRightPt.x < headLeftPt.x ? 1 : -1;
 
   // Lateral trunk lean relative to vertical (-90 deg in pixel coordinates)
@@ -460,6 +481,7 @@ export function computeKinematicsSnapshot(
     shoulderAngleDeg,
     headAngleDeg,
     usedEyeFallbackForHead: !useEarLine,
+    headShoulderSignedAngleDeg,
     correctedHeadAngleDeg,
     frontPolarity,
     lateralTrunkTiltDeg,

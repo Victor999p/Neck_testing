@@ -1,15 +1,13 @@
 import { flexionModule } from './flexion.js';
 import { extensionModule } from './extension.js';
-import { protractionModule } from './protraction.js';
-import { retractionModule } from './retraction.js';
+import { protractionRetractionModule } from './protractionRetraction.js';
 import { sideFlexionModule } from './sideFlexion.js';
 import { axialRotationModule } from './axialRotation.js';
 
 export const EXERCISE_MODULES = [
   flexionModule,
   extensionModule,
-  protractionModule,
-  retractionModule,
+  protractionRetractionModule,
   sideFlexionModule,
   axialRotationModule,
 ];
@@ -17,8 +15,7 @@ export const EXERCISE_MODULES = [
 export const EXERCISE_MAP = {
   flexion: flexionModule,
   extension: extensionModule,
-  protraction: protractionModule,
-  retraction: retractionModule,
+  protractionRetraction: protractionRetractionModule,
   sideFlexion: sideFlexionModule,
   axialRotation: axialRotationModule,
 };
@@ -26,8 +23,7 @@ export const EXERCISE_MAP = {
 export {
   flexionModule,
   extensionModule,
-  protractionModule,
-  retractionModule,
+  protractionRetractionModule,
   sideFlexionModule,
   axialRotationModule,
 };

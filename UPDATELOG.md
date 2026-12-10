@@ -14,6 +14,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.3.0] - 2026-12-10
+
+### Added
+- **Unified Two-Phase Protraction & Retraction Module (`src/modules/exercises/protractionRetraction.js`)**:
+  - Merged Protraction and Retraction into a single side-view module (`1.3`) sharing one 3-second Neutral Calibration (`X_neutral`).
+  - Phase-specific cut-offs (`Protraction`: Green `> 7.0 cm`, Yellow `6.0–7.0 cm`, Red `< 6.0 cm`; `Retraction`: Green `>= 4.5 cm`, Yellow `3.0–<4.5 cm`, Red `< 3.0 cm`) with `1.2s` steady dwell locks (`< 0.5 cm` drift).
+  - Shared anti-cheating guardrails enforced across both phases (nodding substitution `<= 15°`, trunk sway `<= 10°`, camera scale lock `<= 12%`, lateral alignment `<= 0.35 * L_trunk`).
+  - Combined summary card in `OutcomeSummaryCard.jsx` displaying both `Protraction (cm)` and `Retraction (cm)` with individual Red/Yellow/Green badges.
+
+### Changed
+- **Generic Multi-Phase SOP Engine (`src/hooks/useAssessmentEngine.js`)**: Generalized bilateral state tracking to iterate any `moduleConfig.sides` array (`['LEFT', 'RIGHT']` or `['PROTRACTION', 'RETRACTION']`) with per-phase `classifyTier`, `sideLabels`, and unit formatting.
+
+### Fixed
+- **Side Flexion `180°` Wrap-Around (`src/utils/kinematics.js`, `src/modules/exercises/sideFlexion.js`)**: Replaced heading subtraction with denormalized 2D vector cross/dot signed angle (`atan2(cross(v_shoulder, v_head), dot(v_shoulder, v_head))`), neutral baseline subtraction, and `[0°, 90°]` clamping so crossing vertical never wraps around to `101.9°`.
+- **Pose Simulator Rigid-Body Head Rotation (`src/utils/poseSimulator.js`)**: Rotated `nose (0)`, `left_eye (2)`, `right_eye (5)`, `left_ear (7)`, `right_ear (8)`, and mouth landmarks rigidly around the neck pivot `(shoulderMidX, shoulderMidY)` so `±45°` / `±75°` slider inputs yield exact matching tilt angles.
+
+### Removed
+- Removed separate `src/modules/exercises/protraction.js` and `src/modules/exercises/retraction.js` modules.
+
+---
+
 ## [2.2.0] - 2026-12-09
 
 ### Added

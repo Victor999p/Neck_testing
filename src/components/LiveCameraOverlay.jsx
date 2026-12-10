@@ -155,7 +155,7 @@ export function LiveCameraOverlay({
       ctx.lineTo(snap.earNear.x, snap.earNear.y);
       ctx.stroke();
 
-      if (moduleConfig.id === 'protraction' || moduleConfig.id === 'retraction') {
+      if (moduleConfig.id === 'protractionRetraction') {
         const nose = pts[LM.NOSE];
         const shoulderNear = pts[snap.nearShoulderIndex];
         ctx.save();
@@ -412,7 +412,7 @@ export function LiveCameraOverlay({
           >
             <span className="live-metric-label">
               {moduleConfig.bilateral
-                ? `${engineState.activeSide} ${moduleConfig.shortName}`
+                ? moduleConfig.sideLabels?.[engineState.activeSide] ?? engineState.activeSide
                 : moduleConfig.shortName}
             </span>
             <div className="live-metric-value">
@@ -440,9 +440,10 @@ export function LiveCameraOverlay({
 
           {moduleConfig.bilateral && engineState.stage !== 'IDLE_ALIGNMENT' && (
             <div className="bilateral-hud-pills">
-              {['LEFT', 'RIGHT'].map((side) => {
+              {(moduleConfig.sides ?? ['LEFT', 'RIGHT']).map((side) => {
                 const locked = engineState.bilateralProgress[side];
                 const isTarget = engineState.activeSide === side;
+                const label = moduleConfig.sideLabels?.[side] ?? side;
                 return (
                   <button
                     key={side}
@@ -452,8 +453,10 @@ export function LiveCameraOverlay({
                       locked ? `side-pill--${locked.tier.toLowerCase()}` : ''
                     }`}
                   >
-                    <span>{side}</span>
-                    <strong>{locked ? `${locked.value.toFixed(1)}°` : 'Pending'}</strong>
+                    <span>{label}</span>
+                    <strong>
+                      {locked ? `${locked.value.toFixed(1)}${unitStr}` : 'Pending'}
+                    </strong>
                   </button>
                 );
               })}
@@ -536,7 +539,19 @@ export function LiveCameraOverlay({
                 {moduleConfig.bilateral && (
                   <em>
                     {' '}
-                    ({simulation.excursion > 0 ? 'Left' : simulation.excursion < 0 ? 'Right' : 'Center'})
+                    (
+                    {moduleConfig.id === 'protractionRetraction'
+                      ? simulation.excursion > 0
+                        ? 'Protraction'
+                        : simulation.excursion < 0
+                        ? 'Retraction'
+                        : 'Neutral'
+                      : simulation.excursion > 0
+                      ? 'Left'
+                      : simulation.excursion < 0
+                      ? 'Right'
+                      : 'Center'}
+                    )
                   </em>
                 )}
               </span>
@@ -580,7 +595,7 @@ export function LiveCameraOverlay({
 
             <label className="sim-slider">
               <span>
-                {moduleConfig.id === 'protraction' || moduleConfig.id === 'retraction'
+                {moduleConfig.id === 'protractionRetraction'
                   ? 'Nodding Cheat:'
                   : moduleConfig.id === 'sideFlexion'
                   ? 'Head Yaw Cheat:'
